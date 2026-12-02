@@ -29,10 +29,23 @@ const clienteApi = axios.create({
   },
 })
 
-// Interceptor de solicitud: agrega el token JWT automáticamente
+/**
+ * Interceptor de solicitud: agrega el token JWT automáticamente. Si el token ya expiró (claim
+ * `exp`), cierra la sesión, lleva al login y cancela la petición para no enviar un token vencido.
+ *
+ * @param {import('axios').InternalAxiosRequestConfig} configuracion Configuración de la petición.
+ * @returns {import('axios').InternalAxiosRequestConfig} Configuración con el header Authorization.
+ * @author calvarez
+ * @modified calvarez 2026-12-01 - Valida la expiración del JWT antes de enviar la petición.
+ */
 clienteApi.interceptors.request.use(
   (configuracion) => {
     const almacenAuth = useAlmacenAutenticacion()
+    if (almacenAuth.token && almacenAuth.sesionExpirada()) {
+      almacenAuth.cerrarSesion()
+      router.push({ name: 'iniciar-sesion' })
+      throw new axios.CanceledError('La sesión expiró')
+    }
     if (almacenAuth.token) {
       configuracion.headers.Authorization = `Bearer ${almacenAuth.token}`
     }

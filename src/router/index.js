@@ -125,7 +125,15 @@ enrutador.beforeEach(async (hacia, desde, siguiente) => {
   const almacenAuth = useAlmacenAutenticacion()
   const requiereAuth = hacia.meta.requiereAuth !== false
 
-  // Al cargar la app, refrescar permisos desde el API en vez de confiar en localStorage
+  // Token vencido (claim exp del JWT): cerrar sesión antes de cualquier otra validación
+  if (almacenAuth.estaAutenticado && almacenAuth.sesionExpirada()) {
+    almacenAuth.cerrarSesion()
+    if (requiereAuth) {
+      return siguiente({ name: 'iniciar-sesion' })
+    }
+  }
+
+  // Al cargar la app, refrescar permisos desde el API en vez de confiar en el almacenamiento local
   if (almacenAuth.estaAutenticado && !almacenAuth.perfilSincronizado) {
     await almacenAuth.obtenerPerfil()
   }
