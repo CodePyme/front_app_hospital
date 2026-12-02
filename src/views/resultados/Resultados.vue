@@ -407,6 +407,10 @@ const ETIQUETAS_GENERO = {
   otro: 'Otro',
 }
 
+// Tiempos para liberar las URL blob de los PDF (descarga e impresión)
+const ESPERA_REVOCAR_DESCARGA_MS = 10 * 1000
+const ESPERA_REVOCAR_IMPRESION_MS = 60 * 1000
+
 // Columnas para la tabla de parámetros
 const columnasParametros = [
   { title: 'Parámetro / Analito', key: 'nombre', sortable: false },
@@ -931,6 +935,12 @@ function obtenerHtmlPlantillaInforme(examen, pacienteAuth) {
 
 /**
  * DESCARGA DIRECTA del archivo PDF en el equipo sin abrir pestañas de previsualización
+ *
+ * @param {string|null} urlPdf PDF de Labcore en base64 o URL relativa del proxy.
+ * @returns {Promise<void>}
+ * @author calvarez
+ * @modified calvarez 2026-12-01 - La URL blob del PDF se revoca con un margen prudente tras la
+ *   descarga; errores registrados sin el objeto de axios.
  */
 async function descargarPdf(urlPdf) {
   if (!examenSeleccionado.value) return
@@ -950,7 +960,7 @@ async function descargarPdf(urlPdf) {
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
+      revocarUrlBlobDiferida(blobUrl)
       return
     }
 
@@ -965,7 +975,7 @@ async function descargarPdf(urlPdf) {
         document.body.appendChild(link)
         link.click()
         document.body.removeChild(link)
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
+        revocarUrlBlobDiferida(blobUrl)
         return
       } catch (errBlob) {
         registrarError('Falla al obtener binario de Labcore, se genera el PDF local', errBlob)
@@ -1155,6 +1165,11 @@ function generarPdfVectorialDirecto(examen, pacienteAuth) {
 
 /**
  * Imprime directamente el PDF original devuelto por Labcore (en Base64 o URL)
+ *
+ * @returns {Promise<void>}
+ * @author calvarez
+ * @modified calvarez 2026-12-01 - Errores registrados sin el objeto de axios; la URL blob se
+ *   revoca en imprimirBlobDirecto.
  */
 async function imprimirResultado() {
   if (!examenSeleccionado.value) return
@@ -1210,15 +1225,50 @@ function base64ToBlob(base64, type = 'application/pdf') {
   return new Blob([bytes], { type })
 }
 
+/**
+ * Libera una URL blob después de un tiempo, para que el PDF con datos clínicos no quede
+ * referenciado en memoria del navegador mientras la pestaña siga abierta.
+ *
+ * @param {string} urlBlob URL creada con URL.createObjectURL.
+ * @param {number} esperaMs Milisegundos a esperar antes de revocarla.
+ * @returns {void}
+ * @author calvarez
+ */
+function revocarUrlBlobDiferida(urlBlob, esperaMs = ESPERA_REVOCAR_DESCARGA_MS) {
+  setTimeout(() => URL.revokeObjectURL(urlBlob), esperaMs)
+}
+
+/**
+ * Abre el PDF (URL blob) en una pestaña y lanza la impresión. La URL se revoca al terminar
+ * de imprimir (afterprint) o, como respaldo, tras un tiempo máximo; si el navegador bloquea
+ * la ventana emergente se revoca de inmediato.
+ *
+ * @param {string} blobUrl URL blob del PDF.
+ * @returns {void}
+ * @author calvarez
+ * @modified calvarez 2026-12-01 - Revoca la URL blob tras imprimir.
+ */
 function imprimirBlobDirecto(blobUrl) {
-  const ventanaPrint = window.open(blobUrl, '_blank')
-  if (ventanaPrint) {
-    ventanaPrint.onload = function () {
-      setTimeout(() => {
-        ventanaPrint.print()
-      }, 500)
-    }
+  let revocada = false
+  const revocar = () => {
+    if (revocada) return
+    revocada = true
+    URL.revokeObjectURL(blobUrl)
   }
+
+  const ventanaPrint = window.open(blobUrl, '_blank')
+  if (!ventanaPrint) {
+    revocar()
+    return
+  }
+  ventanaPrint.onload = function () {
+    setTimeout(() => {
+      ventanaPrint.print()
+    }, 500)
+  }
+  // El visor de PDF de algunos navegadores no emite afterprint: se deja un respaldo por tiempo
+  ventanaPrint.addEventListener('afterprint', revocar)
+  setTimeout(revocar, ESPERA_REVOCAR_IMPRESION_MS)
 }
 
 function formatearFecha(fechaStr) {
