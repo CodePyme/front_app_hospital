@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { servicioAutenticacion } from '../services/autenticacion.service'
 import { tokenExpirado } from '../utils/jwt'
+import { useAlmacenCitas } from './citas.store'
+import { useAlmacenPacientes } from './pacientes.store'
 
 const CLAVE_TOKEN = 'portal_paciente_token'
 const CLAVE_USUARIO = 'portal_paciente_usuario'
@@ -198,6 +200,9 @@ export const useAlmacenAutenticacion = defineStore('autenticacion', () => {
    * @returns {void}
    * @author calvarez
    * @modified calvarez 2026-12-01 - Limpia sessionStorage y cualquier resto en localStorage.
+   * @modified calvarez 2026-12-01 - Reinicia los stores de citas y pacientes para no dejar en
+   *   memoria datos clínicos del paciente anterior. El store de configuración solo guarda el
+   *   branding del tenant (no datos del usuario), por eso no se reinicia.
    */
   function cerrarSesion() {
     token.value = null
@@ -207,6 +212,8 @@ export const useAlmacenAutenticacion = defineStore('autenticacion', () => {
     perfilSincronizado.value = false
     CLAVES_SESION.forEach((clave) => almacenamientoSesion.removeItem(clave))
     eliminarSesionLegadaLocalStorage()
+    useAlmacenCitas().reiniciarEstado()
+    useAlmacenPacientes().reiniciarEstado()
   }
 
   return {
