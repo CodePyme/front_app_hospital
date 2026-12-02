@@ -66,6 +66,9 @@
         </v-toolbar>
 
         <div class="contenedor-visor">
+          <!-- sandbox sin allow-top-navigation: el visor no puede redirigir ni suplantar la
+               ventana del portal (phishing / tabnabbing). El origen del visor es distinto al del
+               portal, así que allow-same-origin solo le da acceso a su propio origen. -->
           <iframe
             v-if="urlVisor"
             :src="urlVisor"
@@ -74,6 +77,7 @@
             allow="fullscreen"
             allowfullscreen
             referrerpolicy="no-referrer"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
           ></iframe>
         </div>
       </v-card>
