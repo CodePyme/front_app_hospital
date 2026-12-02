@@ -65,6 +65,29 @@ export function gpsACoordenadasCampus(lat, lng) {
   }
 }
 
+/**
+ * Convierte el rumbo de la brújula/GPS (grados desde el norte, en sentido horario) al ángulo
+ * de la flecha sobre el plano isométrico (grados desde "arriba" del mapa), aplicando la misma
+ * rotación y escalas de gpsACoordenadasCampus.
+ *
+ * @param {number} rumboCompas Rumbo en grados (0 = norte, 90 = este).
+ * @returns {number} Ángulo en el mapa entre 0 y 360.
+ * @author calvarez
+ */
+export function rumboCompasAMapa(rumboCompas) {
+  const radianes = (rumboCompas * Math.PI) / 180
+  const este = Math.sin(radianes)
+  const norte = Math.cos(radianes)
+  const anguloRotacion = -18 * Math.PI / 180
+  const rotEste = este * Math.cos(anguloRotacion) - norte * Math.sin(anguloRotacion)
+  const rotNorte = este * Math.sin(anguloRotacion) + norte * Math.cos(anguloRotacion)
+  const grados = Math.atan2(rotEste * 2.05, rotNorte * 1.85) * 180 / Math.PI
+  return (grados + 360) % 360
+}
+
+/** Píxeles del plano por metro real (promedio de las escalas de gpsACoordenadasCampus). */
+export const PIXELES_POR_METRO = (2.05 + 1.85) / 2
+
 export const ENTRADAS_HOSPITAL = [
   {
     id: 'entrada_calle64',
