@@ -77,7 +77,7 @@
             allow="fullscreen"
             allowfullscreen
             referrerpolicy="no-referrer"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
           ></iframe>
         </div>
       </v-card>
@@ -119,12 +119,24 @@ function obtenerMensajeError(error) {
  *
  * @returns {Promise<string>} URL del visor con el ticket.
  * @author calvarez
+ * @modified calvarez 2026-12-01 - Se valida que la URL sea https y del origen configurado.
  */
 async function solicitarUrlVisor() {
   const respuesta = await servicioImagenes.generarAccesoVisor()
   const url = respuesta?.datos?.urlVisor
   if (!url) throw new Error('Respuesta sin URL del visor')
-  return url
+  // Defensa en profundidad: solo se abre el visor configurado (https y mismo origen esperado)
+  const origenEsperado = import.meta.env.VITE_ORIGEN_VISOR_IMAGENES
+  let urlValidada
+  try {
+    urlValidada = new URL(url)
+  } catch {
+    throw new Error('URL del visor no válida')
+  }
+  if (urlValidada.protocol !== 'https:' || (origenEsperado && urlValidada.origin !== origenEsperado)) {
+    throw new Error('El visor no corresponde al origen configurado')
+  }
+  return urlValidada.toString()
 }
 
 /**
