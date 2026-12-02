@@ -50,6 +50,11 @@
             value="permisos" to="/permisos" rounded="xl" color="white" base-color="white"
             class="mb-2 font-weight-medium item-menu-lateral" @click="alSeleccionarMenu" />
 
+          <!-- Parametrización de integraciones externas -->
+          <v-list-item v-if="puedeVerIntegraciones" prepend-icon="mdi-api" title="Integraciones"
+            value="integraciones" to="/integraciones" rounded="xl" color="white" base-color="white"
+            class="mb-2 font-weight-medium item-menu-lateral" @click="alSeleccionarMenu" />
+
           <!-- Configuración de Entidad / Tenant -->
           <v-list-item v-if="puedeVerConfiguracion" prepend-icon="mdi-palette-outline" title="Configuración"
             value="configuracion" to="/configuracion" rounded="xl" color="white" base-color="white"
@@ -156,6 +161,11 @@
                   class="mx-1" />
               </template>
 
+              <template v-if="puedeVerIntegraciones">
+                <v-list-item prepend-icon="mdi-api" title="Integraciones" to="/integraciones" rounded="lg"
+                  class="mx-1" />
+              </template>
+
               <template v-if="puedeVerConfiguracion">
                 <v-list-item prepend-icon="mdi-palette-outline" title="Configuración" to="/configuracion" rounded="lg"
                   class="mx-1" />
@@ -257,12 +267,14 @@ const puedeVerUsuarios = computed(() => almacenAuth.tienePermiso('usuarios.ver')
 const puedeVerRoles = computed(() => almacenAuth.tienePermiso('roles.ver'))
 const puedeVerPermisos = computed(() => almacenAuth.tienePermiso('permisos.ver'))
 const puedeVerConfiguracion = computed(() => almacenAuth.tienePermiso('configuracion.ver'))
+const puedeVerIntegraciones = computed(() => almacenAuth.tienePermiso('parametros.ver'))
 const tieneAccesoAdministracion = computed(
   () =>
     puedeVerUsuarios.value ||
     puedeVerRoles.value ||
     puedeVerPermisos.value ||
-    puedeVerConfiguracion.value,
+    puedeVerConfiguracion.value ||
+    puedeVerIntegraciones.value,
 )
 
 async function confirmarCierreSesion() {
