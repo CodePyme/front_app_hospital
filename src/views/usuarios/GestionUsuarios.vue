@@ -664,9 +664,9 @@ import { usarAlertas } from '../../composables/usarAlertas'
 
 const almacenAuth = useAlmacenAutenticacion()
 const CORREO_SUPER_ADMIN = 'admin@codepyme.com'
-const esSuperAdmin = computed(
-  () => almacenAuth.usuario?.correoElectronico === CORREO_SUPER_ADMIN,
-)
+// El API decide quién es super admin; CORREO_SUPER_ADMIN solo se usa para marcar la cuenta
+// protegida en la tabla.
+const esSuperAdmin = computed(() => almacenAuth.esSuperAdmin)
 
 const { mostrarAlerta, confirmarEliminacion } = usarAlertas()
 

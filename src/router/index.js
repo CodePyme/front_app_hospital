@@ -119,19 +119,20 @@ const enrutador = createRouter({
 })
 
 // Guardia de navegación global
-enrutador.beforeEach((hacia, desde, siguiente) => {
+// Los accesos salen solo de los permisos y del flag esSuperAdmin que entrega el API.
+// La seguridad real está en el API; esto solo evita mostrar pantallas sin permiso.
+enrutador.beforeEach(async (hacia, desde, siguiente) => {
   const almacenAuth = useAlmacenAutenticacion()
   const requiereAuth = hacia.meta.requiereAuth !== false
-  const CORREO_SUPER_ADMIN = 'admin@codepyme.com'
 
-  const esAdmin =
-    almacenAuth.usuario?.rol === 'administrador' ||
-    almacenAuth.usuario?.correoElectronico === CORREO_SUPER_ADMIN ||
-    almacenAuth.usuario?.correoElectronico === 'cristian@codepyme.com'
+  // Al cargar la app, refrescar permisos desde el API en vez de confiar en localStorage
+  if (almacenAuth.estaAutenticado && !almacenAuth.perfilSincronizado) {
+    await almacenAuth.obtenerPerfil()
+  }
 
-  // Módulo exclusivo: Tenants solo existe y es visible para admin@codepyme.com
+  // Módulo exclusivo del super administrador de la plataforma
   if (hacia.path === '/tenants' || hacia.name === 'gestion-tenants' || hacia.meta.soloSuperAdmin) {
-    if (almacenAuth.usuario?.correoElectronico !== CORREO_SUPER_ADMIN) {
+    if (!almacenAuth.esSuperAdmin) {
       return siguiente({ name: 'dashboard' })
     }
   }
@@ -139,8 +140,6 @@ enrutador.beforeEach((hacia, desde, siguiente) => {
   if (requiereAuth && !almacenAuth.estaAutenticado) {
     siguiente({ name: 'iniciar-sesion' })
   } else if (!requiereAuth && almacenAuth.estaAutenticado && hacia.name === 'iniciar-sesion') {
-    siguiente({ name: 'dashboard' })
-  } else if (hacia.meta.soloAdmin && !esAdmin) {
     siguiente({ name: 'dashboard' })
   } else if (hacia.meta.permiso && !almacenAuth.tienePermiso(hacia.meta.permiso)) {
     // Si no tiene el permiso requerido por la ruta, se le deniega el paso al recurso

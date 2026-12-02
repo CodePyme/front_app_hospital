@@ -13,6 +13,9 @@ export const useAlmacenAutenticacion = defineStore('autenticacion', () => {
   const paciente = ref(JSON.parse(localStorage.getItem(CLAVE_PACIENTE) || 'null'))
   const cargando = ref(false)
   const error = ref(null)
+  // Indica si en esta carga de la app ya se refrescaron permisos y perfil desde el API
+  // (no se confía en lo guardado en localStorage, que el usuario puede manipular).
+  const perfilSincronizado = ref(false)
 
   // Getters
   const estaAutenticado = computed(() => !!token.value)
@@ -23,9 +26,8 @@ export const useAlmacenAutenticacion = defineStore('autenticacion', () => {
     return usuario.value ? `${usuario.value.nombres} ${usuario.value.apellidos}`.trim() : ''
   })
   const rolUsuario = computed(() => usuario.value?.rol || '')
-  const esSuperAdmin = computed(
-    () => usuario.value?.correoElectronico === 'admin@codepyme.com',
-  )
+  // El API decide quién es super admin (correo reservado + tenant plataforma); nunca el front.
+  const esSuperAdmin = computed(() => usuario.value?.esSuperAdmin === true)
   const permisos = computed(() => {
     if (!usuario.value) return []
     return Array.isArray(usuario.value.permisos) ? usuario.value.permisos : []
@@ -34,11 +36,6 @@ export const useAlmacenAutenticacion = defineStore('autenticacion', () => {
   function tienePermiso(permisoRequerido) {
     if (!estaAutenticado.value) return false
     if (!permisoRequerido) return true
-
-    // Super admin tiene acceso irrestricto
-    if (esSuperAdmin.value || usuario.value?.correoElectronico === 'cristian@codepyme.com') {
-      return true
-    }
 
     const listaPermisos = permisos.value
     if (listaPermisos.includes('*')) return true
@@ -108,14 +105,24 @@ export const useAlmacenAutenticacion = defineStore('autenticacion', () => {
     }
   }
 
+  /**
+   * Refresca el usuario y sus permisos desde el API.
+   * Un 401 cierra la sesión (lo maneja el interceptor); otros errores conservan la sesión.
+   *
+   * @returns {Promise<void>}
+   * @author calvarez
+   * @modified calvarez 2026-12-01 - Marca el perfil como sincronizado y ya no cierra sesión por
+   *   errores de red.
+   */
   async function obtenerPerfil() {
     cargando.value = true
     try {
       const respuesta = await servicioAutenticacion.obtenerPerfil()
       usuario.value = respuesta.datos
       localStorage.setItem(CLAVE_USUARIO, JSON.stringify(usuario.value))
+      perfilSincronizado.value = true
     } catch (err) {
-      cerrarSesion()
+      if (err?.response?.status === 401) cerrarSesion()
     } finally {
       cargando.value = false
     }
@@ -126,6 +133,7 @@ export const useAlmacenAutenticacion = defineStore('autenticacion', () => {
     usuario.value = null
     paciente.value = null
     error.value = null
+    perfilSincronizado.value = false
     localStorage.removeItem(CLAVE_TOKEN)
     localStorage.removeItem(CLAVE_USUARIO)
     localStorage.removeItem(CLAVE_PACIENTE)
@@ -141,6 +149,7 @@ export const useAlmacenAutenticacion = defineStore('autenticacion', () => {
     nombreCompleto,
     rolUsuario,
     esSuperAdmin,
+    perfilSincronizado,
     permisos,
     tienePermiso,
     solicitarOtp,
