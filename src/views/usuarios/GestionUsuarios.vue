@@ -656,6 +656,7 @@
 <script setup>
 import { ref, computed, onMounted, nextTick } from 'vue'
 import LayoutPrincipal from '../../layouts/LayoutPrincipal.vue'
+import { registrarError } from '../../utils/registro'
 import { servicioUsuarios } from '../../services/usuarios.service'
 import { servicioRoles } from '../../services/roles.service'
 import { servicioPermisos } from '../../services/permisos.service'
@@ -804,6 +805,13 @@ async function cargarUsuarios() {
   }
 }
 
+/**
+ * Carga los roles y permisos usados en los formularios de usuarios.
+ *
+ * @returns {Promise<void>}
+ * @author calvarez
+ * @modified calvarez 2026-12-01 - Registro de errores con registrarError (sin el objeto de axios).
+ */
 async function cargarRolesYPermisos() {
   try {
     const [resRoles, resPermisos] = await Promise.all([
@@ -813,7 +821,7 @@ async function cargarRolesYPermisos() {
     listaRoles.value = resRoles.datos || []
     catalogoPermisos.value = resPermisos.datos || []
   } catch (err) {
-    console.error('Error al cargar datos auxiliares', err)
+    registrarError('Error al cargar datos auxiliares', err)
   }
 }
 

@@ -520,6 +520,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import LayoutPrincipal from '../../layouts/LayoutPrincipal.vue'
+import { registrarError } from '../../utils/registro'
 import { servicioRoles } from '../../services/roles.service'
 import { servicioPermisos } from '../../services/permisos.service'
 import { usarAlertas } from '../../composables/usarAlertas'
@@ -656,13 +657,20 @@ async function cargarRoles() {
   }
 }
 
+/**
+ * Carga el catálogo de permisos disponible para asignar a los roles.
+ *
+ * @returns {Promise<void>}
+ * @author calvarez
+ * @modified calvarez 2026-12-01 - Registro de errores con registrarError (sin el objeto de axios).
+ */
 async function cargarCatalogoPermisos() {
   cargandoPermisos.value = true
   try {
     const res = await servicioPermisos.obtenerTodos()
     catalogoPermisos.value = res.datos || []
   } catch (err) {
-    console.error('Error al cargar catálogo de permisos', err)
+    registrarError('Error al cargar catálogo de permisos', err)
   } finally {
     cargandoPermisos.value = false
   }

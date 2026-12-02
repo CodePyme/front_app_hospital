@@ -374,6 +374,7 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
 import LayoutPrincipal from '../../layouts/LayoutPrincipal.vue'
+import { registrarError } from '../../utils/registro'
 import { servicioResultados } from '../../services/resultados.service'
 import { useAlmacenAutenticacion } from '../../stores/autenticacion.store'
 import jsPDF from 'jspdf'
@@ -607,7 +608,7 @@ async function cargarOrdenes() {
       examenSeleccionado.value = null
     }
   } catch (err) {
-    console.error('Error al consultar la API de laboratorio:', err)
+    registrarError('Error al consultar la API de laboratorio', err)
     errorMensaje.value = err.response?.data?.message || 'No fue posible conectar con la API de laboratorios.'
   } finally {
     cargandoOrdenes.value = false
@@ -736,7 +737,7 @@ async function seleccionarExamen(examen) {
         : 'Tus resultados se encuentran dentro de los valores de referencia establecidos.'
     }
   } catch (err) {
-    console.warn('Error obteniendo detalle real de la orden:', err)
+    registrarError('Error obteniendo detalle real de la orden', err)
   } finally {
     cargandoDetalle.value = false
   }
@@ -967,7 +968,7 @@ async function descargarPdf(urlPdf) {
         setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
         return
       } catch (errBlob) {
-        console.warn('Falla al obtener binario de Labcore, procediendo a descarga directa de PDF local...', errBlob)
+        registrarError('Falla al obtener binario de Labcore, se genera el PDF local', errBlob)
       }
     }
 
@@ -977,7 +978,7 @@ async function descargarPdf(urlPdf) {
       almacenAuth.paciente || almacenAuth.usuario,
     )
   } catch (err) {
-    console.error('Error generando descarga directa del PDF:', err)
+    registrarError('Error generando descarga directa del PDF', err)
   } finally {
     cargandoPdf.value = false
   }
@@ -1181,7 +1182,7 @@ async function imprimirResultado() {
         imprimirBlobDirecto(blobUrl)
         return
       } catch (errBlob) {
-        console.warn('Error imprimiendo PDF original de Labcore:', errBlob)
+        registrarError('Error imprimiendo PDF original de Labcore', errBlob)
       }
     }
 
