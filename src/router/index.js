@@ -22,13 +22,13 @@ const rutas = [
     path: '/pacientes',
     name: 'lista-pacientes',
     component: () => import('../views/pacientes/ListaPacientes.vue'),
-    meta: { requiereAuth: true },
+    meta: { requiereAuth: true, permiso: 'pacientes.ver' },
   },
   {
     path: '/pacientes/:id',
     name: 'detalle-paciente',
     component: () => import('../views/pacientes/DetallePaciente.vue'),
-    meta: { requiereAuth: true },
+    meta: { requiereAuth: true, permiso: 'pacientes.ver' },
   },
   {
     path: '/citas',
