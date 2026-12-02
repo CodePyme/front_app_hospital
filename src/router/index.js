@@ -92,6 +92,13 @@ const rutas = [
     meta: { requiereAuth: true, permiso: 'permisos.ver' },
   },
 
+  {
+    path: '/integraciones',
+    name: 'parametros-integracion',
+    component: () => import('../views/parametros/ParametrosIntegracion.vue'),
+    meta: { requiereAuth: true, permiso: 'parametros.ver' },
+  },
+
   // Rutas de configuración y super admin
   {
     path: '/configuracion',
