@@ -13,6 +13,13 @@ export const useAlmacenCitas = defineStore('citas', () => {
   const error = ref(null)
 
   // Acciones
+  /**
+   * Obtiene las citas del paciente en sesión.
+   *
+   * @returns {Promise<Array>} Listado de citas.
+   * @author calvarez
+   * @modified calvarez 2026-12-01 - Limpia listaCitas si la consulta falla.
+   */
   async function obtenerMisCitas() {
     cargando.value = true
     error.value = null
@@ -22,6 +29,9 @@ export const useAlmacenCitas = defineStore('citas', () => {
       total.value = listaCitas.value.length
       return listaCitas.value
     } catch (err) {
+      // No dejar en pantalla citas de una consulta anterior (p. ej. de otro paciente)
+      listaCitas.value = []
+      total.value = 0
       error.value = err.response?.data?.message || 'Error al obtener la agenda de citas'
       throw err
     } finally {
@@ -155,6 +165,23 @@ export const useAlmacenCitas = defineStore('citas', () => {
     citaActual.value = null
   }
 
+  /**
+   * Restablece el store a su estado inicial. Se llama al cerrar sesión para que las citas del
+   * paciente anterior no queden en memoria (Pinia con setup stores no tiene $reset).
+   *
+   * @returns {void}
+   * @author calvarez
+   */
+  function reiniciarEstado() {
+    listaCitas.value = []
+    citaActual.value = null
+    total.value = 0
+    paginaActual.value = 1
+    limitePorPagina.value = 10
+    cargando.value = false
+    error.value = null
+  }
+
   return {
     listaCitas,
     citaActual,
@@ -173,5 +200,6 @@ export const useAlmacenCitas = defineStore('citas', () => {
     cancelarCita,
     eliminarCita,
     limpiarCitaActual,
+    reiniciarEstado,
   }
 })

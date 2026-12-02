@@ -243,12 +243,11 @@ const elementosMenu = [
 // esSuperAdmin que entrega el API.
 const esSuperAdmin = computed(() => almacenAuth.esSuperAdmin)
 
-// Visibilidad de elementos clínicos y de autoconsulta
+// Visibilidad de elementos clínicos y de autoconsulta: todo depende de los permisos que
+// entrega el API (sin excepciones por rol en el front, para que coincida con el guard del router).
 const elementosMenuVisibles = computed(() => {
   return elementosMenu.filter((item) => {
     if (!item.permiso) return true
-    // Si es un paciente autenticado, se le permite el acceso base a su portal
-    if (almacenAuth.paciente && almacenAuth.rolUsuario === 'paciente') return true
     return almacenAuth.tienePermiso(item.permiso)
   })
 })

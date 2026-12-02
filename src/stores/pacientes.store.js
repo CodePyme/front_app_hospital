@@ -108,6 +108,23 @@ export const useAlmacenPacientes = defineStore('pacientes', () => {
     pacienteActual.value = null
   }
 
+  /**
+   * Restablece el store a su estado inicial. Se llama al cerrar sesión para que los datos de
+   * pacientes consultados no queden en memoria (Pinia con setup stores no tiene $reset).
+   *
+   * @returns {void}
+   * @author calvarez
+   */
+  function reiniciarEstado() {
+    listaPacientes.value = []
+    pacienteActual.value = null
+    total.value = 0
+    paginaActual.value = 1
+    limitePorPagina.value = 10
+    cargando.value = false
+    error.value = null
+  }
+
   return {
     listaPacientes,
     pacienteActual,
@@ -123,5 +140,6 @@ export const useAlmacenPacientes = defineStore('pacientes', () => {
     actualizarPaciente,
     eliminarPaciente,
     limpiarPacienteActual,
+    reiniciarEstado,
   }
 })

@@ -21,19 +21,31 @@ export const servicioResultados = {
   },
 
   /**
-   * Genera la URL para descargar/visualizar el PDF proxy desde el backend
+   * Genera la URL del endpoint que entrega el PDF de una orden. El API ya no acepta URLs del
+   * cliente: el PDF se obtiene en el servidor a partir del número de orden, validando que
+   * pertenezca al paciente.
+   *
+   * @param {string} internalNumber Número interno de la orden.
+   * @returns {string} URL del endpoint de PDF, o '' si no hay número de orden.
+   * @author calvarez
+   * @modified calvarez 2026-12-01 - Se envía el número de orden en vez de la URL de Labcore.
    */
-  obtenerUrlPdf(urlRelativa) {
-    if (!urlRelativa) return ''
-    const urlBase = clienteApi.defaults.baseURL || 'http://localhost:3000/api/v1'
-    return `${urlBase}/resultados/pdf?url=${encodeURIComponent(urlRelativa)}`
+  obtenerUrlPdf(internalNumber) {
+    if (!internalNumber) return ''
+    const urlBase = clienteApi.defaults.baseURL || ''
+    return `${urlBase}/resultados/pdf?internalNumber=${encodeURIComponent(internalNumber)}`
   },
 
   /**
-   * Descarga el PDF como Blob para forzar la descarga directa del archivo en el navegador
+   * Descarga el PDF de una orden como Blob.
+   *
+   * @param {string} internalNumber Número interno de la orden.
+   * @returns {Promise<Blob>} Contenido del PDF.
+   * @author calvarez
+   * @modified calvarez 2026-12-01 - Recibe el número de orden en vez de la URL.
    */
-  async descargarPdfBlob(urlRelativa) {
-    const urlFull = this.obtenerUrlPdf(urlRelativa)
+  async descargarPdfBlob(internalNumber) {
+    const urlFull = this.obtenerUrlPdf(internalNumber)
     const respuesta = await clienteApi.get(urlFull, { responseType: 'blob' })
     return respuesta.data
   },
