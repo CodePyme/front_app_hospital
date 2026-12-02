@@ -29,6 +29,10 @@
       </v-chip>
     </div>
 
+    <!-- Pestaña Imágenes diagnósticas: visor Agfa Xero -->
+    <ImagenesDiagnosticas v-if="pestanaActiva === 'imagenes'" />
+
+    <template v-else>
     <!-- Barra de Filtros -->
     <v-row class="mb-4">
       <v-col cols="12" md="3" sm="6">
@@ -349,6 +353,7 @@
         </div>
       </v-col>
     </v-row>
+    </template>
 
     <!-- Footer de Seguridad -->
     <v-card elevation="0" class="mt-8 pa-4 rounded-xl d-flex align-center justify-space-between flex-wrap gap-4" style="background-color: #E6F0EB;">
@@ -374,6 +379,7 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
 import LayoutPrincipal from '../../layouts/LayoutPrincipal.vue'
+import ImagenesDiagnosticas from './ImagenesDiagnosticas.vue'
 import { registrarError } from '../../utils/registro'
 import { servicioResultados } from '../../services/resultados.service'
 import { useAlmacenAutenticacion } from '../../stores/autenticacion.store'
