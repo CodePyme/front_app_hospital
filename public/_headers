@@ -11,6 +11,11 @@
 #   'unsafe-inline' porque Vuetify y SweetAlert2 inyectan estilos en tiempo de
 #   ejecución (no habilita ejecución de JavaScript).
 # - img-src permite https: porque el logo de la entidad es una URL configurable.
+# - frame-src permite el visor de imágenes diagnósticas Agfa Xero (iframe en
+#   Ayudas diagnósticas > Imágenes diagnósticas). Este archivo es estático (no
+#   admite variables): si cambia el origen del visor (XERO_URL_VISOR en el API /
+#   VITE_ORIGEN_VISOR_IMAGENES en el front, p. ej. al usar el reverse proxy del
+#   hospital), actualizar también este origen.
 # - Cache-Control: se elimina la directiva "public"; el navegador siempre
 #   revalida y ninguna caché compartida guarda las respuestas.
 # - Permissions-Policy: solo se permite geolocalización (mapa del hospital).
@@ -22,7 +27,7 @@
 /*
   ! Access-Control-Allow-Origin
   X-Frame-Options: DENY
-  Content-Security-Policy: default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://apiportalpacientesf.codepyme.io; frame-src 'self' blob:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://apiportalpacientesf.codepyme.io; frame-src 'self' blob: https://svfpviewer.sanvicentefundacion.com; worker-src 'self' blob:; manifest-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
   X-Content-Type-Options: nosniff
   Referrer-Policy: same-origin
   Strict-Transport-Security: max-age=31536000; includeSubDomains
