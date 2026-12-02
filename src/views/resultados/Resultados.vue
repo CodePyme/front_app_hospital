@@ -967,7 +967,7 @@ async function descargarPdf(urlPdf) {
     // 2. Si Labcore entregó una URL de PDF descargable (no id=0)
     if (urlPdf && !urlPdf.includes('id=0') && !urlPdf.endsWith('urlKey=')) {
       try {
-        const blob = await servicioResultados.descargarPdfBlob(urlPdf)
+        const blob = await servicioResultados.descargarPdfBlob(examenSeleccionado.value?.internalNumber)
         const blobUrl = URL.createObjectURL(blob)
         const link = document.createElement('a')
         link.href = blobUrl
@@ -1192,7 +1192,7 @@ async function imprimirResultado() {
     // 2. Si tenemos una URL válida de Labcore
     if (urlPdf && !urlPdf.includes('id=0') && !urlPdf.endsWith('urlKey=')) {
       try {
-        const blob = await servicioResultados.descargarPdfBlob(urlPdf)
+        const blob = await servicioResultados.descargarPdfBlob(examenSeleccionado.value?.internalNumber)
         const blobUrl = URL.createObjectURL(blob)
         imprimirBlobDirecto(blobUrl)
         return
