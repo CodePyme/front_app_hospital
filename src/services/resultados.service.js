@@ -21,11 +21,17 @@ export const servicioResultados = {
   },
 
   /**
-   * Genera la URL para descargar/visualizar el PDF proxy desde el backend
+   * Genera la URL para descargar/visualizar el PDF proxy desde el backend.
+   * Usa solo la baseURL configurada del cliente (sin fallback a localhost en producción).
+   *
+   * @param {string} urlRelativa URL del PDF entregada por Labcore.
+   * @returns {string} URL completa del proxy de PDF, o '' si no hay URL.
+   * @author calvarez
+   * @modified calvarez 2026-12-01 - Se quita el fallback a http://localhost:3000.
    */
   obtenerUrlPdf(urlRelativa) {
     if (!urlRelativa) return ''
-    const urlBase = clienteApi.defaults.baseURL || 'http://localhost:3000/api/v1'
+    const urlBase = clienteApi.defaults.baseURL || ''
     return `${urlBase}/resultados/pdf?url=${encodeURIComponent(urlRelativa)}`
   },
 
