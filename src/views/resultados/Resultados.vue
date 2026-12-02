@@ -396,6 +396,16 @@ function escapeHtml(valor) {
     .replaceAll("'", '&#39;')
 }
 
+// Texto que se muestra en el informe cuando el backend no envía un dato (nunca valores de ejemplo)
+const TEXTO_NO_REGISTRADO = 'No registrado'
+
+// Etiquetas legibles del género del paciente (valores del enum GeneroPaciente del API)
+const ETIQUETAS_GENERO = {
+  masculino: 'Masculino',
+  femenino: 'Femenino',
+  otro: 'Otro',
+}
+
 // Columnas para la tabla de parámetros
 const columnasParametros = [
   { title: 'Parámetro / Analito', key: 'nombre', sortable: false },
@@ -528,6 +538,10 @@ watch(examenesFiltrados, (nuevos) => {
 
 /**
  * Carga las órdenes de laboratorio en tiempo real desde la API de Labcore
+ *
+ * @returns {Promise<void>}
+ * @author calvarez
+ * @modified calvarez 2026-12-01 - Sin sede inventada por defecto y hora con sufijo a. m./p. m. real.
  */
 async function cargarOrdenes() {
   cargandoOrdenes.value = true
@@ -547,8 +561,13 @@ async function cargarOrdenes() {
           const partes = ord.OrderDate.split('T')
           fechaFormateada = partes[0]
           if (partes[1]) {
-            const h = partes[1].slice(0, 5)
-            horaFormateada = `${h} a. m.`
+            // Antes siempre se agregaba "a. m."; se calcula el sufijo real para no falsear la hora de la orden
+            const [horas, minutos] = partes[1].slice(0, 5).split(':').map((valor) => parseInt(valor, 10))
+            if (!Number.isNaN(horas) && !Number.isNaN(minutos)) {
+              const sufijo = horas >= 12 ? 'p. m.' : 'a. m.'
+              const horas12 = horas % 12 === 0 ? 12 : horas % 12
+              horaFormateada = `${horas12}:${String(minutos).padStart(2, '0')} ${sufijo}`
+            }
           }
         }
 
@@ -561,7 +580,7 @@ async function cargarOrdenes() {
           internalNumber: ord.InternalNumber,
           numeroOrden: ord.OrderNumber || ord.HISNumber || 'Sin N°',
           titulo: nombresEstudios,
-          laboratorio: ord.LocationName || ord.Sede || 'Laboratorio Clínico Central',
+          laboratorio: ord.LocationName || ord.Sede || TEXTO_NO_REGISTRADO,
           fecha: fechaFormateada,
           hora: horaFormateada,
           icono: esConf ? 'mdi-lock-outline' : 'mdi-test-tube',
@@ -597,6 +616,11 @@ async function cargarOrdenes() {
 
 /**
  * Selecciona un examen y consulta su detalle real en tiempo real desde Labcore (OrderDetail)
+ *
+ * @param {object} examen Examen de la lista.
+ * @returns {Promise<void>}
+ * @author calvarez
+ * @modified calvarez 2026-12-01 - Guarda valor, unidad y tipo de muestra reales de cada analito.
  */
 async function seleccionarExamen(examen) {
   examenSeleccionado.value = examen
@@ -681,6 +705,10 @@ async function seleccionarExamen(examen) {
         analitosExtraidos.push({
           nombre: ana.AnalyteName || estudio.StudyName,
           metodo: ana.Method || '',
+          // Valor, unidad y tipo de muestra se guardan por separado para el PDF: solo los reales del analito
+          valor: ana.Result ?? '',
+          unidad: ana.Unit || '',
+          tipoMuestra: ana.SampleType || estudio.SampleType || '',
           resultado: `${ana.Result || ''} ${ana.Unit || ''}`.trim(),
           referencia: refStr,
           estado: interp,
@@ -715,31 +743,115 @@ async function seleccionarExamen(examen) {
 }
 
 /**
+ * Devuelve el valor como texto o "No registrado" si viene vacío. Evita que el informe
+ * muestre datos por defecto inventados cuando el backend no envía la información.
+ *
+ * @param {*} valor Valor a mostrar.
+ * @returns {string} Texto del valor o "No registrado".
+ * @author calvarez
+ */
+function textoOSinRegistro(valor) {
+  if (valor === null || valor === undefined) return TEXTO_NO_REGISTRADO
+  const texto = String(valor).trim()
+  return texto || TEXTO_NO_REGISTRADO
+}
+
+/**
+ * Calcula la edad en años a partir de la fecha de nacimiento (YYYY-MM-DD o ISO).
+ *
+ * @param {string|Date|null} fechaNacimiento Fecha de nacimiento del paciente.
+ * @returns {number|null} Edad en años, o null si la fecha no es válida.
+ * @author calvarez
+ */
+function calcularEdad(fechaNacimiento) {
+  if (!fechaNacimiento) return null
+  const nacimiento = new Date(fechaNacimiento)
+  if (Number.isNaN(nacimiento.getTime())) return null
+  const hoy = new Date()
+  let edad = hoy.getFullYear() - nacimiento.getUTCFullYear()
+  const mesDiferencia = hoy.getMonth() - nacimiento.getUTCMonth()
+  if (mesDiferencia < 0 || (mesDiferencia === 0 && hoy.getDate() < nacimiento.getUTCDate())) {
+    edad -= 1
+  }
+  return edad >= 0 ? edad : null
+}
+
+/**
+ * Formatea una fecha (YYYY-MM-DD o ISO) como DD/MM/YYYY sin desfase de zona horaria.
+ *
+ * @param {string|Date|null} fecha Fecha a formatear.
+ * @returns {string} Fecha formateada o cadena vacía si no es válida.
+ * @author calvarez
+ */
+function formatearFechaCorta(fecha) {
+  if (!fecha) return ''
+  const coincidencia = String(fecha).match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!coincidencia) return ''
+  return `${coincidencia[3]}/${coincidencia[2]}/${coincidencia[1]}`
+}
+
+/**
+ * Construye los datos demográficos del informe SOLO con la información real del paciente
+ * en sesión. Si un dato no existe se muestra "No registrado" (nunca valores de ejemplo).
+ *
+ * @param {object|null} pacienteAuth Paciente (o usuario) en sesión.
+ * @returns {{nombre: string, documento: string, edad: string, sexo: string, telefono: string,
+ *   entidad: string, fechaNacimiento: string}} Datos listos para pintar.
+ * @author calvarez
+ */
+function obtenerDatosPacienteInforme(pacienteAuth) {
+  const datosPaciente = pacienteAuth || {}
+  const nombreCompleto = [datosPaciente.nombres, datosPaciente.apellidos]
+    .filter(Boolean)
+    .join(' ')
+    .trim()
+    .toUpperCase()
+  const documento = datosPaciente.numeroDocumento
+    ? [datosPaciente.tipoDocumento, datosPaciente.numeroDocumento].filter(Boolean).join(' ')
+    : ''
+  const edad = calcularEdad(datosPaciente.fechaNacimiento)
+  const sexo = ETIQUETAS_GENERO[String(datosPaciente.genero || '').toLowerCase()] || ''
+
+  return {
+    nombre: textoOSinRegistro(nombreCompleto),
+    documento: textoOSinRegistro(documento),
+    edad: edad === null ? TEXTO_NO_REGISTRADO : `${edad} años`,
+    sexo: textoOSinRegistro(sexo),
+    telefono: textoOSinRegistro(datosPaciente.telefono),
+    entidad: textoOSinRegistro(datosPaciente.entidad || datosPaciente.eps),
+    fechaNacimiento: textoOSinRegistro(formatearFechaCorta(datosPaciente.fechaNacimiento)),
+  }
+}
+
+/**
  * Retorna la plantilla HTML oficial del informe de laboratorio
+ *
+ * @param {object} examen Examen seleccionado con sus analitos.
+ * @param {object|null} pacienteAuth Paciente (o usuario) en sesión.
+ * @returns {string} HTML del informe (todos los datos dinámicos escapados).
+ * @author calvarez
+ * @modified calvarez 2026-12-01 - Se quitan nombres de firmante y datos por defecto inventados;
+ *   si falta un dato se muestra "No registrado" y sin validador no se pinta la firma.
  */
 function obtenerHtmlPlantillaInforme(examen, pacienteAuth) {
   if (!examen) return ''
 
-  const pacienteData = pacienteAuth || {}
-  const nombrePaciente = (pacienteData.nombres && pacienteData.apellidos)
-    ? `${pacienteData.nombres} ${pacienteData.apellidos}`.toUpperCase()
-    : 'PACIENTE REGISTRADO'
-
-  const docPaciente = pacienteData.numeroDocumento
-    ? `${pacienteData.tipoDocumento || 'CC'} ${pacienteData.numeroDocumento}`
-    : 'DOCUMENTO REGISTRADO'
+  const datosPaciente = obtenerDatosPacienteInforme(pacienteAuth)
+  const nombrePaciente = datosPaciente.nombre
+  const docPaciente = datosPaciente.documento
 
   const filasParametros = (examen.parametros || []).map((p, idx) => `
     <tr style="background-color: ${idx % 2 === 0 ? '#ffffff' : '#f8fafc'}; border-bottom: 1px solid #e2e8f0;">
       <td style="padding: 10px 14px; font-size: 13px; color: #1e293b; vertical-align: top;">
         <strong>${escapeHtml(p.nombre)}</strong>
         ${p.metodo ? `<br><span style="font-size: 11px; color: #64748b;">Método: ${escapeHtml(p.metodo)}</span>` : ''}
+        ${p.tipoMuestra ? `<br><span style="font-size: 11px; color: #64748b;">Muestra: ${escapeHtml(p.tipoMuestra)}</span>` : ''}
       </td>
       <td style="padding: 10px 14px; font-size: 13px; font-weight: bold; color: ${p.estado === 'alerta' ? '#dc2626' : '#0f172a'}; vertical-align: top;">
         ${escapeHtml(p.resultado)} ${p.estado === 'alerta' ? '<span style="font-size: 10px; background-color: #fee2e2; color: #dc2626; padding: 2px 6px; border-radius: 4px; font-weight: bold; margin-left: 6px;">ALERTA</span>' : ''}
       </td>
       <td style="padding: 10px 14px; font-size: 13px; color: #475569; vertical-align: top;">${escapeHtml(p.referencia)}</td>
-      <td style="padding: 10px 14px; font-size: 11px; color: #64748b; vertical-align: top;">${escapeHtml(examen.validadoPor || 'Profesional de Laboratorio')}</td>
+      <td style="padding: 10px 14px; font-size: 11px; color: #64748b; vertical-align: top;">${escapeHtml(textoOSinRegistro(examen.validadoPor))}</td>
     </tr>
   `).join('')
 
@@ -752,7 +864,7 @@ function obtenerHtmlPlantillaInforme(examen, pacienteAuth) {
         </div>
         <div style="text-align: right; font-size: 12px; color: #475569;">
           <div><strong>Fecha de Emisión:</strong> ${escapeHtml(new Date().toLocaleDateString('es-CO'))}</div>
-          <div><strong>Orden N°:</strong> ${escapeHtml(examen.numeroOrden || 'N/A')}</div>
+          <div><strong>Orden N°:</strong> ${escapeHtml(textoOSinRegistro(examen.numeroOrden))}</div>
         </div>
       </div>
 
@@ -771,11 +883,11 @@ function obtenerHtmlPlantillaInforme(examen, pacienteAuth) {
         </div>
         <div>
           <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 2px;">Fecha y Hora de Orden</div>
-          <div style="font-size: 14px; font-weight: 600; color: #0f172a;">${escapeHtml(formatearFecha(examen.fecha))} • ${escapeHtml(examen.hora)}</div>
+          <div style="font-size: 14px; font-weight: 600; color: #0f172a;">${escapeHtml(textoOSinRegistro([formatearFecha(examen.fecha), examen.hora].filter(Boolean).join(' • ')))}</div>
         </div>
         <div>
           <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 2px;">Sede de Procesamiento</div>
-          <div style="font-size: 14px; font-weight: 600; color: #0f172a;">${escapeHtml(examen.laboratorio || 'Laboratorio Clínico Central')}</div>
+          <div style="font-size: 14px; font-weight: 600; color: #0f172a;">${escapeHtml(textoOSinRegistro(examen.laboratorio))}</div>
         </div>
         <div>
           <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 2px;">Interpretación Global</div>
@@ -802,11 +914,11 @@ function obtenerHtmlPlantillaInforme(examen, pacienteAuth) {
           <div style="font-weight: 700; color: #0369a1;">Documento Clínico Oficial</div>
           <div style="color: #64748b; font-size: 11px;">Generado desde la plataforma integrada del paciente</div>
         </div>
-        <div style="text-align: center; width: 250px;">
+        ${examen.validadoPor ? `<div style="text-align: center; width: 250px;">
           <div style="border-top: 1.5px solid #334155; margin-bottom: 6px;"></div>
-          <div style="font-weight: 700; color: #0f172a;">${escapeHtml(examen.validadoPor || 'NICOLAS DAVID ARBELAEZ GALLEGO')}</div>
+          <div style="font-weight: 700; color: #0f172a;">${escapeHtml(examen.validadoPor)}</div>
           <div style="font-size: 11px; color: #64748b;">Profesional de Laboratorio / Bacteriólogo</div>
-        </div>
+        </div>` : ''}
       </div>
 
       <div style="font-size: 10px; color: #94a3b8; text-align: center; margin-top: 24px; border-top: 1px dashed #e2e8f0; padding-top: 10px;">
@@ -872,7 +984,17 @@ async function descargarPdf(urlPdf) {
 }
 
 /**
- * Genera un PDF vectorial nativo con jsPDF y desencadena la descarga inmediata del archivo
+ * Genera un PDF vectorial nativo con jsPDF y desencadena la descarga inmediata del archivo.
+ * Solo usa datos reales del paciente en sesión y del examen: lo que no venga del backend se
+ * muestra como "No registrado" y, si no hay profesional validador, no se pinta la firma.
+ *
+ * @param {object} examen Examen seleccionado con sus analitos.
+ * @param {object|null} pacienteAuth Paciente (o usuario) en sesión.
+ * @returns {void}
+ * @author calvarez
+ * @modified calvarez 2026-12-01 - Se eliminan los datos personales de una persona real y los
+ *   valores clínicos inventados (edad, sexo, teléfono, entidad, episodio, fecha de nacimiento,
+ *   método, muestra, unidades y firmantes) que se usaban como valores por defecto.
  */
 function generarPdfVectorialDirecto(examen, pacienteAuth) {
   if (!examen || examen.esConfidencial || esExamenConfidencial(examen)) return
@@ -883,12 +1005,25 @@ function generarPdfVectorialDirecto(examen, pacienteAuth) {
     format: 'letter',
   })
 
-  const pacienteData = pacienteAuth || {}
-  const nombrePaciente = (pacienteData.nombres && pacienteData.apellidos)
-    ? `${pacienteData.nombres} ${pacienteData.apellidos}`.toUpperCase()
-    : 'JOSE DANIEL ALVARADO RAMIREZ'
+  const datosPaciente = obtenerDatosPacienteInforme(pacienteAuth)
 
-  const docPaciente = pacienteData.numeroDocumento || '1049831166'
+  /**
+   * Pinta una pareja etiqueta/valor del cuadro demográfico.
+   *
+   * @param {string} etiqueta Texto en negrita.
+   * @param {string} valor Valor a mostrar.
+   * @param {number} xEtiqueta Posición X de la etiqueta.
+   * @param {number} xValor Posición X del valor.
+   * @param {number} y Posición Y.
+   * @returns {void}
+   * @author calvarez
+   */
+  const pintarCampo = (etiqueta, valor, xEtiqueta, xValor, y) => {
+    doc.setFont('helvetica', 'bold')
+    doc.text(etiqueta, xEtiqueta, y)
+    doc.setFont('helvetica', 'normal')
+    doc.text(String(valor), xValor, y)
+  }
 
   // 1. Encabezado Oficial Hospital San Vicente Fundación
   doc.setTextColor(34, 123, 61) // Verde #227b3d
@@ -908,71 +1043,28 @@ function generarPdfVectorialDirecto(examen, pacienteAuth) {
   doc.setFontSize(12)
   doc.text('Laboratorio Clínico', 198, 18, { align: 'right' })
 
-  // 2. Cuadro Demográfico San Vicente
+  // 2. Cuadro demográfico (solo datos reales del paciente en sesión)
   doc.setFontSize(8)
   doc.setTextColor(0, 0, 0)
 
   // Fila 1
-  doc.setFont('helvetica', 'bold')
-  doc.text('Paciente', 14, 28)
-  doc.setFont('helvetica', 'normal')
-  doc.text(nombrePaciente, 32, 28)
-
-  doc.setFont('helvetica', 'bold')
-  doc.text('Identificación', 104, 28)
-  doc.setFont('helvetica', 'normal')
-  doc.text(docPaciente, 126, 28)
-
-  doc.setFont('helvetica', 'bold')
-  doc.text('Edad', 160, 28)
-  doc.setFont('helvetica', 'normal')
-  doc.text('32Años', 174, 28)
+  pintarCampo('Paciente', datosPaciente.nombre, 14, 32, 28)
+  pintarCampo('Identificación', datosPaciente.documento, 104, 126, 28)
+  pintarCampo('Edad', datosPaciente.edad, 160, 174, 28)
 
   // Fila 2
-  doc.setFont('helvetica', 'bold')
-  doc.text('Sexo', 14, 34)
-  doc.setFont('helvetica', 'normal')
-  doc.text('Masculino', 32, 34)
-
-  doc.setFont('helvetica', 'bold')
-  doc.text('Teléfono', 104, 34)
-  doc.setFont('helvetica', 'normal')
-  doc.text('3165455708', 126, 34)
-
-  doc.setFont('helvetica', 'bold')
-  doc.text('Entidad', 160, 34)
-  doc.setFont('helvetica', 'normal')
-  doc.text('SURA', 174, 34)
+  pintarCampo('Sexo', datosPaciente.sexo, 14, 32, 34)
+  pintarCampo('Teléfono', datosPaciente.telefono, 104, 126, 34)
+  pintarCampo('Entidad', datosPaciente.entidad, 160, 174, 34)
 
   // Fila 3
-  doc.setFont('helvetica', 'bold')
-  doc.text('Servicio', 14, 40)
-  doc.setFont('helvetica', 'normal')
-  doc.text('U.T. LABORATORIO CLINICO', 32, 40)
-
-  doc.setFont('helvetica', 'bold')
-  doc.text('Episodio', 104, 40)
-  doc.setFont('helvetica', 'normal')
-  doc.text('0001333', 126, 40)
-
-  doc.setFont('helvetica', 'bold')
-  doc.text('Fecha Nacimiento', 160, 40)
-  doc.setFont('helvetica', 'normal')
-  doc.text('09/08/1994', 188, 40)
+  pintarCampo('Servicio', 'U.T. LABORATORIO CLINICO', 14, 32, 40)
+  pintarCampo('Episodio', textoOSinRegistro(examen.episodio), 104, 126, 40)
+  pintarCampo('Fecha Nacimiento', datosPaciente.fechaNacimiento, 160, 188, 40)
 
   // Fila 4
-  doc.setFont('helvetica', 'bold')
-  doc.text('Cama', 14, 46)
-
-  doc.setFont('helvetica', 'bold')
-  doc.text('Sede', 104, 46)
-  doc.setFont('helvetica', 'normal')
-  doc.text('Medellín', 126, 46)
-
-  doc.setFont('helvetica', 'bold')
-  doc.text('Solicitud', 160, 46)
-  doc.setFont('helvetica', 'normal')
-  doc.text(examen.numeroOrden || '08280001', 176, 46)
+  pintarCampo('Sede', textoOSinRegistro(examen.laboratorio), 14, 32, 46)
+  pintarCampo('Solicitud', textoOSinRegistro(examen.numeroOrden), 104, 126, 46)
 
   // Línea divisoria de tabla estilo San Vicente
   doc.setDrawColor(0, 0, 0)
@@ -982,38 +1074,26 @@ function generarPdfVectorialDirecto(examen, pacienteAuth) {
   // Título del Examen
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(9)
-  doc.text((examen.titulo || 'HEMOGRAMA IV AUTOMATIZADO').toUpperCase(), 14, 58)
+  doc.text(textoOSinRegistro(examen.titulo).toUpperCase(), 14, 58)
 
-  let startYTabla = 63
+  const startYTabla = 63
 
-  // Subtítulos de Método y Muestra
-  doc.setFontSize(7.5)
-  doc.setFont('helvetica', 'bold')
-  doc.text('Método:', 18, 63)
-  doc.setFont('helvetica', 'normal')
-  doc.text('Citometría de flujo e impedanciometría', 32, 63)
-
-  doc.setFont('helvetica', 'bold')
-  doc.text('Tipo de muestra:', 18, 68)
-  doc.setFont('helvetica', 'normal')
-  doc.text('Sangre Total EDTA', 44, 68)
-
-  startYTabla = 73
-
-  // 3. Tabla de Resultados (autoTable) en formato San Vicente
+  // 3. Tabla de Resultados (autoTable). Método, muestra y unidad son los reales de cada analito.
   const filasTabla = (examen.parametros || []).map((p) => {
     const esAlerta = p.estado === 'alerta'
-    const resultadoTexto = p.resultado || ''
-    const partesResultado = resultadoTexto.split(' ')
-    let valorRes = partesResultado[0] || ''
-    if (esAlerta) valorRes = `${valorRes} *`
-    let unidadRes = partesResultado.slice(1).join(' ') || ''
+    const valorBase = p.valor !== undefined ? String(p.valor ?? '') : String(p.resultado || '')
+    const valorRes = esAlerta && valorBase ? `${valorBase} *` : valorBase
+    const detalleAnalito = [
+      p.nombre,
+      p.metodo ? `Método: ${p.metodo}` : '',
+      p.tipoMuestra ? `Muestra: ${p.tipoMuestra}` : '',
+    ].filter(Boolean).join('\n')
 
     return [
-      p.nombre,
+      detalleAnalito,
       valorRes,
       p.referencia || '',
-      unidadRes || 'x 1000/ul',
+      p.unidad || '',
     ]
   })
 
@@ -1050,21 +1130,23 @@ function generarPdfVectorialDirecto(examen, pacienteAuth) {
     },
   })
 
-  // 4. Pie de página y Firma
-  const finalY = doc.lastAutoTable ? Math.min(doc.lastAutoTable.finalY + 18, 245) : 200
+  // 4. Pie de página y firma: solo si el laboratorio reportó un profesional validador
+  if (examen.validadoPor) {
+    const finalY = doc.lastAutoTable ? Math.min(doc.lastAutoTable.finalY + 18, 245) : 200
 
-  doc.setDrawColor(51, 65, 85)
-  doc.line(130, finalY, 190, finalY)
+    doc.setDrawColor(51, 65, 85)
+    doc.line(130, finalY, 190, finalY)
 
-  doc.setFontSize(8)
-  doc.setFont('helvetica', 'bold')
-  doc.setTextColor(0, 0, 0)
-  doc.text(examen.validadoPor || 'DANIELA AGUDELO RENDON', 160, finalY + 4, { align: 'center' })
+    doc.setFontSize(8)
+    doc.setFont('helvetica', 'bold')
+    doc.setTextColor(0, 0, 0)
+    doc.text(String(examen.validadoPor), 160, finalY + 4, { align: 'center' })
 
-  doc.setFontSize(7)
-  doc.setFont('helvetica', 'normal')
-  doc.setTextColor(100, 116, 139)
-  doc.text('Profesional de Laboratorio / Bacteriólogo', 160, finalY + 8, { align: 'center' })
+    doc.setFontSize(7)
+    doc.setFont('helvetica', 'normal')
+    doc.setTextColor(100, 116, 139)
+    doc.text('Profesional de Laboratorio / Bacteriólogo', 160, finalY + 8, { align: 'center' })
+  }
 
   // Descargar el archivo PDF oficial del San Vicente Fundación
   doc.save(`Resultado_Laboratorio_${examen.numeroOrden || 'Orden'}.pdf`)
