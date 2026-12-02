@@ -104,7 +104,7 @@
               <div class="flex-grow-1 overflow-hidden">
                 <div class="d-flex align-center justify-space-between mb-1">
                   <span class="maniobra-distancia-texto font-weight-black">
-                    {{ instruccionActual.distancia > 0 ? `En ${instruccionActual.distancia} metros` : 'Destino Alcanzado' }}
+                    {{ llegoADestino ? 'Destino alcanzado' : recalculandoRuta ? 'Recalculando ruta…' : `En ${metrosAlSiguientePaso} metros` }}
                   </span>
                   <span class="text-caption text-white opacity-80 font-weight-bold">
                     Paso {{ pasoActualIndex + 1 }} de {{ rutaCalculada?.instrucciones?.length || 1 }}
@@ -177,11 +177,26 @@
             color="white"
             class="elevation-4 boton-recentrar-gps"
             aria-label="Recentrar en mi posición"
-            @click="centrarEnMiPosicion"
+            @click="recentrarYSeguir"
           >
             <v-icon color="primary" size="24">mdi-crosshairs-gps</v-icon>
           </v-btn>
         </div>
+
+        <!-- Al mover el mapa durante la navegación se deja de seguir al paciente -->
+        <v-fade-transition>
+          <v-btn
+            v-if="enModoNavegacion && !seguirUsuario"
+            class="boton-recentrar-navegacion elevation-6 text-none font-weight-bold"
+            color="info"
+            variant="flat"
+            rounded="pill"
+            prepend-icon="mdi-navigation-variant"
+            @click="recentrarYSeguir"
+          >
+            Recentrar
+          </v-btn>
+        </v-fade-transition>
 
         <!-- ============================================================== -->
         <!-- LIENZO SVG INTERACTIVO CON EL PLANO 3D ISOMÉTRICO -->
@@ -338,48 +353,36 @@
                 </g>
               </g>
 
-              <!-- TRAZADO DE RUTA ACTIVA TIPO WAZE / GOOGLE MAPS -->
+              <!-- TRAZADO DE RUTA ESTILO GOOGLE MAPS: tramo pendiente en puntos azules desde el
+                   paciente y tramo ya caminado en gris (se va "consumiendo" al avanzar) -->
               <g v-if="rutaCalculada && rutaCalculada.nodos.length > 1" class="capa-ruta-waze">
                 <polyline
-                  :points="rutaCalculada.polilinea"
+                  v-if="polilineaRecorrida"
+                  :points="polilineaRecorrida"
+                  class="ruta-recorrida"
                   fill="none"
-                  stroke="#00E676"
-                  stroke-width="12"
+                  stroke-width="5"
                   stroke-linecap="round"
                   stroke-linejoin="round"
-                  opacity="0.4"
-                  filter="url(#brillo-ruta)"
+                  stroke-dasharray="0.1,11"
                 />
-
                 <polyline
-                  :points="rutaCalculada.polilinea"
+                  :points="polilineaRestante"
+                  class="ruta-restante-halo"
                   fill="none"
-                  stroke="url(#gradienteRutaWaze)"
-                  stroke-width="6"
+                  stroke-width="11"
                   stroke-linecap="round"
                   stroke-linejoin="round"
                 />
-
                 <polyline
-                  :points="rutaCalculada.polilinea"
+                  :points="polilineaRestante"
+                  class="ruta-restante-puntos"
                   fill="none"
-                  stroke="#ffffff"
-                  stroke-width="2.5"
+                  stroke-width="7"
                   stroke-linecap="round"
                   stroke-linejoin="round"
-                  stroke-dasharray="8,10"
-                  class="linea-waze-flujo"
+                  stroke-dasharray="0.1,12"
                 />
-
-                <g v-for="(nodo, idx) in rutaCalculada.nodos" :key="idx" :transform="`translate(${nodo.x}, ${nodo.y})`">
-                  <circle
-                    v-if="idx > 0 && idx < rutaCalculada.nodos.length - 1"
-                    r="4"
-                    fill="#ffffff"
-                    stroke="#00C853"
-                    stroke-width="2"
-                  />
-                </g>
 
                 <!-- PIN DE DESTINO -->
                 <g :transform="`translate(${puntoDestinoCoords.x}, ${puntoDestinoCoords.y})`" class="marcador-destino-pin">
@@ -394,18 +397,23 @@
                 </g>
               </g>
 
-              <!-- MARCADOR GPS EN VIVO "TÚ ESTÁS AQUÍ" (Sigue al paciente mientras camina) -->
-              <g :transform="`translate(${posicionActualUsuario.x}, ${posicionActualUsuario.y})`" class="marcador-origen-gps">
-                <g v-if="rumboGrados !== null" :transform="`rotate(${rumboGrados})`">
-                  <path
-                    d="M 0,0 L -18,-36 L 18,-36 Z"
-                    fill="url(#gradienteRutaWaze)"
-                    opacity="0.5"
-                  />
+              <!-- MARCADOR EN VIVO ESTILO GOOGLE MAPS: flecha azul que gira según hacia dónde
+                   camina el paciente, con halo de precisión del GPS -->
+              <g
+                :transform="`translate(${posicionMostrada.x}, ${posicionMostrada.y})`"
+                class="marcador-origen-gps"
+              >
+                <circle
+                  v-if="gpsActivo && estaEnCampus && precisionGpsPx > 16"
+                  :r="precisionGpsPx"
+                  class="halo-precision-gps"
+                />
+                <circle v-if="rumboMostrado === null" r="24" class="pulso-gps-radar halo-azul" />
+                <circle r="15" fill="#ffffff" filter="url(#sombra-edificio)" />
+                <g v-if="rumboMostrado !== null" :transform="`rotate(${rumboMostrado.toFixed(1)})`">
+                  <path d="M 0,-11 L 8.5,8 L 0,3.5 L -8.5,8 Z" class="flecha-navegacion" />
                 </g>
-                <circle r="24" fill="#2979FF" fill-opacity="0.25" class="pulso-gps-radar" />
-                <circle r="10" fill="#2979FF" stroke="#ffffff" stroke-width="2.5" />
-                <circle r="4" fill="#ffffff" />
+                <circle v-else r="9" class="punto-azul" />
               </g>
             </svg>
           </div>
@@ -420,16 +428,16 @@
               <div>
                 <div class="d-flex align-baseline gap-2">
                   <span class="tiempo-grande-texto text-green-darken-3 font-weight-black">
-                    {{ rutaCalculada?.tiempoMinutos || 1 }} min
+                    {{ llegoADestino ? 'Llegaste' : `${minutosRestantes} min` }}
                   </span>
-                  <span class="distancia-texto text-grey-darken-2 font-weight-bold">
-                    ({{ rutaCalculada?.distanciaMetros || 0 }} m)
+                  <span v-if="!llegoADestino" class="distancia-texto text-grey-darken-2 font-weight-bold">
+                    ({{ metrosRestantes }} m)
                   </span>
                 </div>
                 <div class="text-caption text-grey-darken-1 font-weight-medium">
                   Llegada est. {{ horaLlegadaEstimada }}
                   <span v-if="caminataSimulada" class="text-amber-darken-3 font-weight-bold ml-1">
-                    • 🚶 Caminando
+                    • 🚶 Simulación (x{{ FACTOR_SIMULACION }})
                   </span>
                 </div>
               </div>
@@ -573,7 +581,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import LayoutPrincipal from '../../layouts/LayoutPrincipal.vue'
 import {
@@ -588,8 +596,20 @@ import {
   buscarDestinos,
   gpsACoordenadasCampus,
   calcularDistanciaGpsMetros,
-  encontrarNodoMasCercano
+  encontrarNodoMasCercano,
+  rumboCompasAMapa,
+  PIXELES_POR_METRO
 } from '../../data/mapaMedellinData'
+import {
+  longitudPolilinea,
+  proyectarEnPolilinea,
+  dividirPolilinea,
+  puntoADistancia,
+  anguloEntrePuntos,
+  interpolarAngulo,
+  distanciaEntrePuntos,
+  aPuntosSvg
+} from '../../utils/geometriaRuta'
 
 const ruta = useRoute()
 
@@ -616,13 +636,31 @@ const vozActiva = ref(true)
 const gpsActivo = ref(false)
 const estaEnCampus = ref(false)
 const posicionActualUsuario = ref({ x: 470, y: 570 }) // Inicia en Puerta Calle 64
-const rumboGrados = ref(null)
 let watchIdGps = null
+
+// Navegación en vivo estilo Google Maps
+const METROS_FUERA_DE_RUTA = 25 // desvío que obliga a recalcular
+const METROS_LLEGADA = 6 // distancia al destino para darlo por alcanzado
+const VELOCIDAD_CAMINATA_MS = 1.2 // metros por segundo para la hora estimada
+const FACTOR_SIMULACION = 3 // la caminata simulada va 3 veces más rápida que a pie
+const posicionMostrada = ref({ x: 470, y: 570 }) // posición animada (suave) del marcador
+const rumboMostrado = ref(null) // ángulo animado de la flecha, null = sin dirección conocida
+const precisionGpsPx = ref(0) // radio del halo de precisión del GPS
+const seguirUsuario = ref(true) // la cámara sigue al paciente hasta que mueva el mapa
+const llegoADestino = ref(false)
+const recalculandoRuta = ref(false)
+let rumboObjetivo = null
+let ultimoMovimientoMs = 0
+let ultimaPosicionRumbo = null
+let lecturasFueraDeRuta = 0
+let idAnimacion = null
+let ultimoCuadroMs = 0
+let distanciaSimuladaPx = 0
+let puntosSimulacion = []
+let eventoOrientacion = null
 
 // Simulación de caminata continua
 const caminataSimulada = ref(false)
-let timerSimulacion = null
-let indexPuntoSimulado = 0
 
 // Búsqueda inteligente
 const terminoBusqueda = ref('')
@@ -652,10 +690,40 @@ const instruccionActual = computed(() => {
   return rutaCalculada.value.instrucciones[pasoActualIndex.value] || null
 })
 
+// ---------- Progreso sobre la ruta (se recalcula con cada posición) ----------
+const puntosRuta = computed(() => (rutaCalculada.value?.nodos || []).map((n) => ({ x: n.x, y: n.y })))
+const longitudRutaPx = computed(() => longitudPolilinea(puntosRuta.value))
+// Metros por píxel según la ruta calculada (los metros del grafo son la referencia real)
+const metrosPorPixel = computed(() => {
+  const metros = rutaCalculada.value?.distanciaMetros || 0
+  return metros > 0 && longitudRutaPx.value > 0 ? metros / longitudRutaPx.value : 1 / PIXELES_POR_METRO
+})
+const proyeccionMostrada = computed(() => proyectarEnPolilinea(posicionMostrada.value, puntosRuta.value))
+const tramosRuta = computed(() => dividirPolilinea(puntosRuta.value, proyeccionMostrada.value))
+// Tramo ya caminado (gris) y tramo pendiente (azul) que arranca exactamente en el paciente
+const polilineaRecorrida = computed(() => (enModoNavegacion.value ? aPuntosSvg(tramosRuta.value.recorrida) : ''))
+const polilineaRestante = computed(() => {
+  if (!enModoNavegacion.value) return rutaCalculada.value?.polilinea || ''
+  return aPuntosSvg([posicionMostrada.value, ...tramosRuta.value.restante])
+})
+const metrosRestantes = computed(() => {
+  if (!rutaCalculada.value) return 0
+  if (!enModoNavegacion.value || !proyeccionMostrada.value) return rutaCalculada.value.distanciaMetros || 0
+  return Math.max(0, Math.round((longitudRutaPx.value - proyeccionMostrada.value.distanciaRecorrida) * metrosPorPixel.value))
+})
+const minutosRestantes = computed(() => Math.max(1, Math.ceil(metrosRestantes.value / (VELOCIDAD_CAMINATA_MS * 60))))
+// Metros hasta la próxima maniobra (fin del tramo actual)
+const metrosAlSiguientePaso = computed(() => {
+  const proyeccion = proyeccionMostrada.value
+  const puntos = puntosRuta.value
+  if (!proyeccion || puntos.length < 2) return 0
+  const finTramo = puntos[Math.min(proyeccion.indiceSegmento + 1, puntos.length - 1)]
+  return Math.round(distanciaEntrePuntos(proyeccion.punto, finTramo) * metrosPorPixel.value)
+})
+
 const horaLlegadaEstimada = computed(() => {
   const ahora = new Date()
-  const minutos = rutaCalculada.value?.tiempoMinutos || 1
-  ahora.setMinutes(ahora.getMinutes() + minutos)
+  ahora.setMinutes(ahora.getMinutes() + minutosRestantes.value)
   return ahora.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 })
 
@@ -688,24 +756,103 @@ function trazarRuta() {
   pasoActualIndex.value = 0
 }
 
+/**
+ * Inicia la navegación guiada: traza la ruta, activa la brújula y la cámara sigue al paciente.
+ *
+ * @author Calvarez
+ * @modified calvarez 2026-12-01 - Navegación en vivo: brújula, seguimiento de cámara y estado de llegada.
+ */
 function iniciarNavegacionWaze() {
   trazarRuta()
   enModoNavegacion.value = true
+  llegoADestino.value = false
   pasoActualIndex.value = 0
-  centrarEnMiPosicion()
+  lecturasFueraDeRuta = 0
+  solicitarPermisoBrujula()
+  recentrarYSeguir()
 
   if (vozActiva.value && instruccionActual.value) {
     pronunciarInstruccion(instruccionActual.value.texto)
   }
 }
 
+/**
+ * Detiene la navegación guiada y la caminata simulada.
+ *
+ * @author Calvarez
+ * @modified calvarez 2026-12-01 - Restablece el estado de llegada y de recálculo.
+ */
 function detenerNavegacion() {
   detenerCaminataSimulada()
   enModoNavegacion.value = false
+  llegoADestino.value = false
+  recalculandoRuta.value = false
   pasoActualIndex.value = 0
   if (window.speechSynthesis) {
     window.speechSynthesis.cancel()
   }
+}
+
+/**
+ * Evalúa la posición real del paciente durante la navegación: avanza los pasos solos,
+ * detecta la llegada y recalcula la ruta si se desvía.
+ *
+ * @param {{x:number,y:number}} posicion Posición real (GPS o simulada).
+ * @param {boolean} desdeGps true si la posición viene del GPS (más ruidosa).
+ * @author calvarez
+ */
+function actualizarProgresoNavegacion(posicion, desdeGps) {
+  if (!enModoNavegacion.value || llegoADestino.value || !rutaCalculada.value) return
+  const proyeccion = proyectarEnPolilinea(posicion, puntosRuta.value)
+  if (!proyeccion) return
+
+  // 1. Desvío: se exigen 2 lecturas seguidas del GPS para no recalcular por ruido
+  const metrosFuera = proyeccion.distanciaALaRuta * metrosPorPixel.value
+  if (metrosFuera > METROS_FUERA_DE_RUTA) {
+    lecturasFueraDeRuta++
+    if (!desdeGps || lecturasFueraDeRuta >= 2) {
+      recalcularRutaDesde(posicion)
+    }
+    return
+  }
+  lecturasFueraDeRuta = 0
+
+  // 2. Llegada
+  const metrosFaltantes = (longitudRutaPx.value - proyeccion.distanciaRecorrida) * metrosPorPixel.value
+  if (metrosFaltantes <= METROS_LLEGADA) {
+    llegoADestino.value = true
+    pasoActualIndex.value = rutaCalculada.value.instrucciones.length - 1
+    detenerCaminataSimulada()
+    pronunciarInstruccion(instruccionActual.value?.texto || '¡Has llegado a tu destino!')
+    return
+  }
+
+  // 3. Paso actual = tramo de la ruta en el que está el paciente
+  const ultimoPaso = rutaCalculada.value.instrucciones.length - 2
+  const pasoNuevo = Math.max(0, Math.min(proyeccion.indiceSegmento, ultimoPaso))
+  if (pasoNuevo !== pasoActualIndex.value) {
+    pasoActualIndex.value = pasoNuevo
+    if (vozActiva.value && instruccionActual.value) {
+      pronunciarInstruccion(instruccionActual.value.texto)
+    }
+  }
+}
+
+/**
+ * Recalcula la ruta desde el nodo del grafo más cercano a la posición actual.
+ *
+ * @param {{x:number,y:number}} posicion Posición del paciente.
+ * @author calvarez
+ */
+function recalcularRutaDesde(posicion) {
+  lecturasFueraDeRuta = 0
+  recalculandoRuta.value = true
+  origenSeleccionadoId.value = encontrarNodoMasCercano(posicion.x, posicion.y).id
+  trazarRuta()
+  pronunciarInstruccion('Recalculando la ruta')
+  window.setTimeout(() => {
+    recalculandoRuta.value = false
+  }, 2500)
 }
 
 function avanzarPaso() {
@@ -713,8 +860,9 @@ function avanzarPaso() {
     pasoActualIndex.value++
     const inst = instruccionActual.value
     if (inst) {
+      registrarRumboPorMovimiento({ x: inst.x, y: inst.y })
       posicionActualUsuario.value = { x: inst.x, y: inst.y }
-      centrarEnMiPosicion()
+      seguirUsuario.value = true
       if (vozActiva.value) {
         pronunciarInstruccion(inst.texto)
       }
@@ -728,7 +876,7 @@ function retrocederPaso() {
     const inst = instruccionActual.value
     if (inst) {
       posicionActualUsuario.value = { x: inst.x, y: inst.y }
-      centrarEnMiPosicion()
+      seguirUsuario.value = true
       if (vozActiva.value) {
         pronunciarInstruccion(inst.texto)
       }
@@ -737,55 +885,50 @@ function retrocederPaso() {
 }
 
 /**
- * SIMULACIÓN DE CAMINATA EN VIVO (Para probar desde cualquier lugar)
+ * SIMULACIÓN DE CAMINATA EN VIVO (para probar desde cualquier lugar): el paciente avanza de
+ * forma continua por la ruta, como si caminara, y se ejercita toda la navegación en vivo.
+ *
+ * @author Calvarez
+ * @modified calvarez 2026-12-01 - Movimiento continuo sobre la ruta (antes saltaba de nodo en nodo).
  */
 function iniciarCaminataSimulada() {
   if (!rutaCalculada.value || rutaCalculada.value.nodos.length < 2) {
     trazarRuta()
   }
-  enModoNavegacion.value = true
+  if (!rutaCalculada.value) return
+  iniciarNavegacionWaze()
   caminataSimulada.value = true
-  indexPuntoSimulado = 0
-  pasoActualIndex.value = 0
-
-  if (timerSimulacion) clearInterval(timerSimulacion)
-
-  const nodos = rutaCalculada.value.nodos
-  posicionActualUsuario.value = { x: nodos[0].x, y: nodos[0].y }
-  centrarEnMiPosicion()
-
-  if (vozActiva.value && instruccionActual.value) {
-    pronunciarInstruccion(instruccionActual.value.texto)
-  }
-
-  timerSimulacion = setInterval(() => {
-    if (indexPuntoSimulado < nodos.length - 1) {
-      indexPuntoSimulado++
-      const target = nodos[indexPuntoSimulado]
-      posicionActualUsuario.value = { x: target.x, y: target.y }
-      centrarEnMiPosicion()
-
-      if (pasoActualIndex.value < rutaCalculada.value.instrucciones.length - 1) {
-        pasoActualIndex.value++
-        if (vozActiva.value && instruccionActual.value) {
-          pronunciarInstruccion(instruccionActual.value.texto)
-        }
-      }
-    } else {
-      detenerCaminataSimulada()
-      if (vozActiva.value) {
-        pronunciarInstruccion('¡Has llegado a tu destino!')
-      }
-    }
-  }, 2200)
+  puntosSimulacion = puntosRuta.value.slice()
+  distanciaSimuladaPx = 0
+  posicionActualUsuario.value = { ...puntosSimulacion[0] }
+  posicionMostrada.value = { ...puntosSimulacion[0] }
+  ultimaPosicionRumbo = null
 }
 
+/**
+ * Avanza la caminata simulada según el tiempo transcurrido.
+ *
+ * @param {number} segundos Tiempo desde el cuadro anterior.
+ * @author calvarez
+ */
+function avanzarCaminataSimulada(segundos) {
+  if (!caminataSimulada.value || puntosSimulacion.length < 2) return
+  const pixelesPorSegundo = (VELOCIDAD_CAMINATA_MS * FACTOR_SIMULACION) / metrosPorPixel.value
+  distanciaSimuladaPx += pixelesPorSegundo * segundos
+  const punto = puntoADistancia(puntosSimulacion, distanciaSimuladaPx)
+  registrarRumboPorMovimiento(punto)
+  posicionActualUsuario.value = { x: punto.x, y: punto.y }
+}
+
+/**
+ * Detiene la caminata simulada.
+ *
+ * @author Calvarez
+ * @modified calvarez 2026-12-01 - Sin temporizador: la simulación corre en el ciclo de animación.
+ */
 function detenerCaminataSimulada() {
   caminataSimulada.value = false
-  if (timerSimulacion) {
-    clearInterval(timerSimulacion)
-    timerSimulacion = null
-  }
+  puntosSimulacion = []
 }
 
 /**
@@ -814,20 +957,27 @@ function solicitarUbicacionGps() {
 
       estaEnCampus.value = metrosAlHospital <= 450
 
-      if (estaEnCampus.value) {
+      if (estaEnCampus.value && !caminataSimulada.value) {
         const coords = gpsACoordenadasCampus(lat, lng)
-        posicionActualUsuario.value = { x: coords.x, y: coords.y }
+        const nuevaPosicion = { x: coords.x, y: coords.y }
+        precisionGpsPx.value = Math.min(80, (pos.coords.accuracy || 0) * PIXELES_POR_METRO)
 
-        if (pos.coords.heading !== null && !isNaN(pos.coords.heading)) {
-          rumboGrados.value = pos.coords.heading
+        // Rumbo: el del GPS cuando hay velocidad; si no, el del propio desplazamiento
+        const rumboGps = pos.coords.heading
+        if (rumboGps !== null && !isNaN(rumboGps) && (pos.coords.speed || 0) > 0.5) {
+          rumboObjetivo = rumboCompasAMapa(rumboGps)
+          ultimoMovimientoMs = Date.now()
+        } else {
+          registrarRumboPorMovimiento(nuevaPosicion)
         }
+
+        posicionActualUsuario.value = nuevaPosicion
 
         if (enModoNavegacion.value) {
-          centrarEnMiPosicion()
-        }
-
-        // Auto-recalcular ruta conforme camina
-        if (destinoSeleccionadoId.value) {
+          // Durante la navegación la ruta solo se recalcula si el paciente se desvía
+          actualizarProgresoNavegacion(nuevaPosicion, true)
+        } else if (destinoSeleccionadoId.value) {
+          // Vista previa: la ruta parte del punto del campus más cercano al paciente
           const nodoCercano = encontrarNodoMasCercano(coords.x, coords.y)
           if (nodoCercano.id !== origenSeleccionadoId.value) {
             origenSeleccionadoId.value = nodoCercano.id
@@ -847,16 +997,73 @@ function solicitarUbicacionGps() {
     }
   )
 
-  if (window.DeviceOrientationEvent) {
-    window.addEventListener('deviceorientation', alCambiarOrientacion, true)
+  escucharBrujula()
+}
+
+/**
+ * Escucha la brújula del celular. En Android se usa "deviceorientationabsolute" (referido al
+ * norte real); en iOS, webkitCompassHeading.
+ *
+ * @author calvarez
+ */
+function escucharBrujula() {
+  if (eventoOrientacion || !window.DeviceOrientationEvent) return
+  eventoOrientacion = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation'
+  window.addEventListener(eventoOrientacion, alCambiarOrientacion, true)
+}
+
+/**
+ * iOS exige pedir permiso de la brújula desde un toque del usuario (al iniciar la navegación).
+ *
+ * @author calvarez
+ */
+function solicitarPermisoBrujula() {
+  const Orientacion = window.DeviceOrientationEvent
+  if (Orientacion && typeof Orientacion.requestPermission === 'function') {
+    Orientacion.requestPermission()
+      .then((estado) => {
+        if (estado === 'granted') escucharBrujula()
+      })
+      .catch(() => {})
+  } else {
+    escucharBrujula()
   }
 }
 
+/**
+ * Usa la brújula para orientar la flecha solo cuando el paciente está quieto (caminando, el
+ * rumbo del desplazamiento es más confiable).
+ *
+ * @param {DeviceOrientationEvent} event Evento de orientación.
+ * @author Calvarez
+ * @modified calvarez 2026-12-01 - Convierte el rumbo al ángulo del plano isométrico.
+ */
 function alCambiarOrientacion(event) {
-  if (event.webkitCompassHeading) {
-    rumboGrados.value = event.webkitCompassHeading
-  } else if (event.alpha !== null) {
-    rumboGrados.value = 360 - event.alpha
+  if (Date.now() - ultimoMovimientoMs < 3000) return
+  let rumboCompas = null
+  if (typeof event.webkitCompassHeading === 'number') {
+    rumboCompas = event.webkitCompassHeading
+  } else if (event.absolute !== false && event.alpha !== null) {
+    rumboCompas = 360 - event.alpha
+  }
+  if (rumboCompas !== null) {
+    rumboObjetivo = rumboCompasAMapa(rumboCompas)
+  }
+}
+
+/**
+ * Calcula el rumbo a partir del desplazamiento del paciente (si se movió lo suficiente).
+ *
+ * @param {{x:number,y:number}} nuevaPosicion Posición recién recibida.
+ * @author calvarez
+ */
+function registrarRumboPorMovimiento(nuevaPosicion) {
+  if (ultimaPosicionRumbo && distanciaEntrePuntos(ultimaPosicionRumbo, nuevaPosicion) >= 3) {
+    rumboObjetivo = anguloEntrePuntos(ultimaPosicionRumbo, nuevaPosicion)
+    ultimoMovimientoMs = Date.now()
+    ultimaPosicionRumbo = { ...nuevaPosicion }
+  } else if (!ultimaPosicionRumbo) {
+    ultimaPosicionRumbo = { ...nuevaPosicion }
   }
 }
 
@@ -911,18 +1118,81 @@ function centrarVista() {
   panY.value = 0
 }
 
+/**
+ * Centra el mapa en el paciente con el zoom de navegación.
+ *
+ * @author Calvarez
+ * @modified calvarez 2026-12-01 - Usa la posición animada y el cálculo compartido con el seguimiento.
+ */
 function centrarEnMiPosicion() {
-  nivelZoom.value = 1.35
-  const x = posicionActualUsuario.value.x
-  const y = posicionActualUsuario.value.y
+  nivelZoom.value = Math.max(nivelZoom.value, 1.35)
+  encuadrarPunto(posicionMostrada.value)
+}
+
+/**
+ * Ubica un punto del plano en el centro de la vista con el zoom actual.
+ *
+ * @param {{x:number,y:number}} punto Punto del plano.
+ * @author calvarez
+ */
+function encuadrarPunto(punto) {
   if (!mapaScrollContainer.value) return
-  const w = mapaScrollContainer.value.clientWidth
-  const h = mapaScrollContainer.value.clientHeight
-  panX.value = Math.round((w / 2) - (x * (w / 1024) * 1.35))
-  panY.value = Math.round((h / 2) - (y * (h / 682) * 1.35))
+  const ancho = mapaScrollContainer.value.clientWidth
+  const alto = mapaScrollContainer.value.clientHeight
+  panX.value = Math.round((ancho / 2) - (punto.x * (ancho / 1024) * nivelZoom.value))
+  panY.value = Math.round((alto / 2) - (punto.y * (alto / 682) * nivelZoom.value))
+}
+
+/**
+ * Vuelve a centrar en el paciente y reactiva el seguimiento de la cámara.
+ *
+ * @author calvarez
+ */
+function recentrarYSeguir() {
+  seguirUsuario.value = true
+  centrarEnMiPosicion()
+}
+
+/**
+ * Ciclo de animación: mueve suavemente el marcador y la flecha hacia la posición real,
+ * avanza la caminata simulada y mantiene la cámara sobre el paciente.
+ *
+ * @param {number} ahoraMs Marca de tiempo del cuadro.
+ * @author calvarez
+ */
+function cicloAnimacion(ahoraMs) {
+  const segundos = ultimoCuadroMs ? Math.min(0.1, (ahoraMs - ultimoCuadroMs) / 1000) : 0
+  ultimoCuadroMs = ahoraMs
+
+  avanzarCaminataSimulada(segundos)
+
+  const objetivo = posicionActualUsuario.value
+  const actual = posicionMostrada.value
+  const suavizado = 1 - Math.exp(-segundos / 0.25)
+  if (distanciaEntrePuntos(actual, objetivo) > 0.3) {
+    posicionMostrada.value = {
+      x: actual.x + (objetivo.x - actual.x) * suavizado,
+      y: actual.y + (objetivo.y - actual.y) * suavizado,
+    }
+  } else if (actual.x !== objetivo.x || actual.y !== objetivo.y) {
+    posicionMostrada.value = { ...objetivo }
+  }
+
+  if (rumboObjetivo !== null) {
+    rumboMostrado.value = rumboMostrado.value === null
+      ? rumboObjetivo
+      : interpolarAngulo(rumboMostrado.value, rumboObjetivo, 1 - Math.exp(-segundos / 0.2))
+  }
+
+  if (enModoNavegacion.value && seguirUsuario.value && !estaArrastrando.value) {
+    encuadrarPunto(posicionMostrada.value)
+  }
+
+  idAnimacion = window.requestAnimationFrame(cicloAnimacion)
 }
 
 function iniciarArrastre(e) {
+  seguirUsuario.value = false
   estaArrastrando.value = true
   arrastreInicioX.value = e.clientX - panX.value
   arrastreInicioY.value = e.clientY - panY.value
@@ -940,6 +1210,7 @@ function terminarArrastre() {
 }
 
 function iniciarToque(e) {
+  seguirUsuario.value = false
   if (e.touches.length === 1) {
     estaArrastrando.value = true
     arrastreInicioX.value = e.touches[0].clientX - panX.value
@@ -967,7 +1238,13 @@ function moverToque(e) {
   }
 }
 
+// La simulación y los saltos manuales también deben hacer avanzar pasos y detectar llegada
+watch(posicionActualUsuario, (posicion) => {
+  if (caminataSimulada.value) actualizarProgresoNavegacion(posicion, false)
+})
+
 onMounted(() => {
+  idAnimacion = window.requestAnimationFrame(cicloAnimacion)
   solicitarUbicacionGps()
 
   if (ruta.query.destino) {
@@ -986,11 +1263,11 @@ onUnmounted(() => {
   if (watchIdGps) {
     navigator.geolocation.clearWatch(watchIdGps)
   }
-  if (timerSimulacion) {
-    clearInterval(timerSimulacion)
+  if (idAnimacion) {
+    window.cancelAnimationFrame(idAnimacion)
   }
-  if (window.DeviceOrientationEvent) {
-    window.removeEventListener('deviceorientation', alCambiarOrientacion, true)
+  if (eventoOrientacion) {
+    window.removeEventListener(eventoOrientacion, alCambiarOrientacion, true)
   }
   if (window.speechSynthesis) {
     window.speechSynthesis.cancel()
@@ -1326,6 +1603,46 @@ onUnmounted(() => {
   to {
     stroke-dashoffset: 0;
   }
+}
+
+/* ========================================================= */
+/* NAVEGACIÓN EN VIVO ESTILO GOOGLE MAPS (colores del tema) */
+/* ========================================================= */
+.ruta-restante-halo {
+  stroke: rgba(var(--v-theme-info), 0.22);
+}
+
+.ruta-restante-puntos {
+  stroke: rgb(var(--v-theme-info));
+}
+
+.ruta-recorrida {
+  stroke: rgba(var(--v-theme-on-surface), 0.35);
+}
+
+.flecha-navegacion {
+  fill: rgb(var(--v-theme-info));
+}
+
+.punto-azul {
+  fill: rgb(var(--v-theme-info));
+}
+
+.halo-azul {
+  fill: rgba(var(--v-theme-info), 0.25);
+}
+
+.halo-precision-gps {
+  fill: rgba(var(--v-theme-info), 0.12);
+  stroke: rgba(var(--v-theme-info), 0.35);
+  stroke-width: 1;
+}
+
+.boton-recentrar-navegacion {
+  position: absolute !important;
+  left: 14px;
+  bottom: 96px;
+  z-index: 23;
 }
 
 .pulso-gps-radar {
