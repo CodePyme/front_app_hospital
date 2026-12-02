@@ -239,49 +239,24 @@ const elementosMenu = [
   { nombre: 'resultados', titulo: 'Ayudas Diagnósticas', icono: 'mdi-pulse', ruta: '/resultados', permiso: 'resultados.ver' },
 ]
 
-const CORREO_SUPER_ADMIN = 'admin@codepyme.com'
-const DOCUMENTOS_ADMIN_PERMITIDOS = ['123456789', '1049831166']
+// Sin correos ni documentos fijos: el menú depende solo de los permisos y del flag
+// esSuperAdmin que entrega el API.
+const esSuperAdmin = computed(() => almacenAuth.esSuperAdmin)
 
-const esSuperAdmin = computed(
-  () => almacenAuth.usuario?.correoElectronico === CORREO_SUPER_ADMIN,
-)
-const esAdmin = computed(() => {
-  const docPaciente = (almacenAuth.paciente?.numeroDocumento || '').trim()
-  const docUsuario = (almacenAuth.usuario?.numeroDocumento || '').trim()
-  const correo = almacenAuth.usuario?.correoElectronico || ''
-
-  return (
-    almacenAuth.usuario?.rol === 'administrador' ||
-    DOCUMENTOS_ADMIN_PERMITIDOS.includes(docPaciente) ||
-    DOCUMENTOS_ADMIN_PERMITIDOS.includes(docUsuario) ||
-    correo === CORREO_SUPER_ADMIN ||
-    correo === 'cristian@codepyme.com'
-  )
-})
-
-// Visibilidad de elementos clínicos y de autoconsulta
+// Visibilidad de elementos clínicos y de autoconsulta: todo depende de los permisos que
+// entrega el API (sin excepciones por rol en el front, para que coincida con el guard del router).
 const elementosMenuVisibles = computed(() => {
   return elementosMenu.filter((item) => {
     if (!item.permiso) return true
-    // Si es un paciente autenticado, se le permite el acceso base a su portal
-    if (almacenAuth.paciente && almacenAuth.rolUsuario === 'paciente') return true
     return almacenAuth.tienePermiso(item.permiso)
   })
 })
 
 // Permisos para módulos administrativos
-const puedeVerUsuarios = computed(
-  () => esAdmin.value || almacenAuth.tienePermiso('usuarios.ver'),
-)
-const puedeVerRoles = computed(
-  () => esAdmin.value || almacenAuth.tienePermiso('roles.ver'),
-)
-const puedeVerPermisos = computed(
-  () => esAdmin.value || almacenAuth.tienePermiso('permisos.ver'),
-)
-const puedeVerConfiguracion = computed(
-  () => esAdmin.value || almacenAuth.tienePermiso('configuracion.ver'),
-)
+const puedeVerUsuarios = computed(() => almacenAuth.tienePermiso('usuarios.ver'))
+const puedeVerRoles = computed(() => almacenAuth.tienePermiso('roles.ver'))
+const puedeVerPermisos = computed(() => almacenAuth.tienePermiso('permisos.ver'))
+const puedeVerConfiguracion = computed(() => almacenAuth.tienePermiso('configuracion.ver'))
 const tieneAccesoAdministracion = computed(
   () =>
     puedeVerUsuarios.value ||

@@ -105,7 +105,7 @@
                         </div>
 
                         <!-- ==================================================== -->
-                        <!-- VISTA 2: CLAVE DINÁMICA / OTP 4 DÍGITOS (PASO 2)     -->
+                        <!-- VISTA 2: CLAVE DINÁMICA / OTP 6 DÍGITOS (PASO 2)     -->
                         <!-- ==================================================== -->
                         <div v-else-if="pasoActual === 2 && modoIngreso === 'paciente'">
                             <!-- Ícono Llave Verde -->
@@ -159,9 +159,9 @@
                                 </span>
                             </div>
 
-                            <!-- Casillas de 4 Dígitos OTP -->
+                            <!-- Casillas de los dígitos OTP -->
                             <div class="caja-digitos-otp mb-5">
-                                <input v-for="(digito, indice) in 4" :key="indice" :ref="el => casillasOtp[indice] = el"
+                                <input v-for="(digito, indice) in LONGITUD_OTP" :key="indice" :ref="el => casillasOtp[indice] = el"
                                     v-model="digitosOtp[indice]" type="text" inputmode="numeric" pattern="[0-9]*"
                                     maxlength="1" class="input-digito-otp"
                                     :class="{ 'tiene-valor': digitosOtp[indice] !== '' }"
@@ -291,7 +291,7 @@ const anioActual = new Date().getFullYear()
 
 // Modos y Pasos
 const modoIngreso = ref('paciente') // 'paciente' | 'admin'
-const pasoActual = ref(1) // 1 = Formulario | 2 = OTP 4 dígitos
+const pasoActual = ref(1) // 1 = Formulario | 2 = OTP
 const correoDestino = ref('')
 const telefonoDestino = ref('')
 const mostrarAvisoCorreo = ref(false)
@@ -331,8 +331,9 @@ const tiposDocumento = [
     { texto: 'Salvoconducto', valor: 'SC' },
 ]
 
-// Gestión de los 4 dígitos OTP
-const digitosOtp = reactive(['', '', '', ''])
+// Gestión de los dígitos OTP (el API exige 6 dígitos)
+const LONGITUD_OTP = 6
+const digitosOtp = reactive(Array(LONGITUD_OTP).fill(''))
 const casillasOtp = ref([])
 
 const otpCompleto = computed(() => {
@@ -366,10 +367,7 @@ function regresarPaso1() {
     mostrarAvisoCorreo.value = false
     if (temporizadorAviso) clearTimeout(temporizadorAviso)
     pasoActual.value = 1
-    digitosOtp[0] = ''
-    digitosOtp[1] = ''
-    digitosOtp[2] = ''
-    digitosOtp[3] = ''
+    digitosOtp.fill('')
     correoDestino.value = ''
     telefonoDestino.value = ''
 }
@@ -428,7 +426,7 @@ function alEscribirDigito(indice, evento) {
     const valor = evento.target.value.replace(/\D/g, '')
     digitosOtp[indice] = valor ? valor.slice(-1) : ''
 
-    if (digitosOtp[indice] && indice < 3) {
+    if (digitosOtp[indice] && indice < LONGITUD_OTP - 1) {
         nextTick(() => {
             if (casillasOtp.value[indice + 1]) {
                 casillasOtp.value[indice + 1].focus()
@@ -454,9 +452,9 @@ function alBorrarDigito(indice, evento) {
 function alPegarCodigo(evento) {
     evento.preventDefault()
     const pegado = (evento.clipboardData || window.clipboardData).getData('text').trim()
-    const soloNumeros = pegado.replace(/\D/g, '').slice(0, 4)
+    const soloNumeros = pegado.replace(/\D/g, '').slice(0, LONGITUD_OTP)
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < LONGITUD_OTP; i++) {
         digitosOtp[i] = soloNumeros[i] || ''
     }
 
@@ -591,12 +589,12 @@ onMounted(() => {
 .caja-digitos-otp {
     display: flex;
     justify-content: center;
-    gap: 12px;
+    gap: 8px;
 }
 
 .input-digito-otp {
-    width: 54px;
-    height: 62px;
+    width: 48px;
+    height: 58px;
     font-size: 1.75rem;
     font-weight: 800;
     text-align: center;
@@ -620,10 +618,14 @@ onMounted(() => {
 }
 
 @media (max-width: 600px) {
+    .caja-digitos-otp {
+        gap: 6px;
+    }
+
     .input-digito-otp {
-        width: 46px;
-        height: 54px;
-        font-size: 1.5rem;
+        width: 40px;
+        height: 50px;
+        font-size: 1.35rem;
     }
 }
 

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useTheme } from 'vuetify'
 import clienteApi from '../services/api.service'
+import { registrarError } from '../utils/registro'
 
 export const useAlmacenConfiguracion = defineStore('configuracion', () => {
   const nombreEntidad = ref('Salud Plus')
@@ -10,6 +11,14 @@ export const useAlmacenConfiguracion = defineStore('configuracion', () => {
   const colorSecundario = ref('#9cc516')
   const cargando = ref(true)
 
+  /**
+   * Carga el branding del tenant y lo aplica al tema de Vuetify.
+   *
+   * @param {object} temaVuetify Instancia de useTheme().
+   * @returns {Promise<void>}
+   * @author calvarez
+   * @modified calvarez 2026-12-01 - Registro de errores con registrarError (sin el objeto de axios).
+   */
   async function cargarConfiguracion(temaVuetify) {
     try {
       cargando.value = true
@@ -31,7 +40,7 @@ export const useAlmacenConfiguracion = defineStore('configuracion', () => {
         }
       }
     } catch (error) {
-      console.error('Error al cargar la configuración de branding:', error)
+      registrarError('Error al cargar la configuración de branding', error)
     } finally {
       cargando.value = false
     }

@@ -3,7 +3,28 @@ import { useAlmacenAutenticacion } from '../stores/autenticacion.store'
 import router from '../router'
 
 const hostname = window.location.hostname
-const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1' || hostname.includes('local')
+
+/**
+ * Indica si el front corre en un equipo de desarrollo. Comparación exacta: antes se usaba
+ * hostname.includes('local'), que también aceptaba dominios como "hospital-local.com" o
+ * "localhost.atacante.com" y enviaba el tenant/URL de desarrollo.
+ *
+ * @param {string} nombreHost window.location.hostname.
+ * @returns {boolean} true si es localhost, loopback IPv4/IPv6 o un subdominio *.localhost.
+ * @author calvarez
+ */
+function esHostLocal(nombreHost) {
+  const host = String(nombreHost || '').toLowerCase()
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '[::1]' ||
+    host === '::1' ||
+    host.endsWith('.localhost')
+  )
+}
+
+const isLocalhost = esHostLocal(hostname)
 
 // API URL: usa la variable de entorno VITE_URL_API (obligatoria en producción),
 // o fallback automático para desarrollo local.
@@ -29,10 +50,23 @@ const clienteApi = axios.create({
   },
 })
 
-// Interceptor de solicitud: agrega el token JWT automáticamente
+/**
+ * Interceptor de solicitud: agrega el token JWT automáticamente. Si el token ya expiró (claim
+ * `exp`), cierra la sesión, lleva al login y cancela la petición para no enviar un token vencido.
+ *
+ * @param {import('axios').InternalAxiosRequestConfig} configuracion Configuración de la petición.
+ * @returns {import('axios').InternalAxiosRequestConfig} Configuración con el header Authorization.
+ * @author calvarez
+ * @modified calvarez 2026-12-01 - Valida la expiración del JWT antes de enviar la petición.
+ */
 clienteApi.interceptors.request.use(
   (configuracion) => {
     const almacenAuth = useAlmacenAutenticacion()
+    if (almacenAuth.token && almacenAuth.sesionExpirada()) {
+      almacenAuth.cerrarSesion()
+      router.push({ name: 'iniciar-sesion' })
+      throw new axios.CanceledError('La sesión expiró')
+    }
     if (almacenAuth.token) {
       configuracion.headers.Authorization = `Bearer ${almacenAuth.token}`
     }

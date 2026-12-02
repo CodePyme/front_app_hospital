@@ -11,10 +11,13 @@
        'unsafe-inline' en style-src se mantiene porque Vuetify inyecta estilos inline en tiempo de
        ejecución; no habilita ejecución de scripts, así que el riesgo de XSS que mitiga esta cabecera
        se mantiene acotado a inyección de estilos, no de JavaScript.
+       connect-src toma el origen del API de VITE_CSP_CONNECT_SRC (Vite lo sustituye en el build):
+       en producción solo el API real, sin http://localhost. No se usan Google Fonts, por eso no
+       se permiten sus orígenes.
        frame-src: solo se permite incrustar el visor de imágenes diagnósticas (Agfa Xero); su origen
        se parametriza con VITE_ORIGEN_VISOR_IMAGENES y debe coincidir con XERO_URL_VISOR del API. -->
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' http://localhost:3000 https://apiportalpacientesf.codepyme.io; frame-src 'self' blob: %VITE_ORIGEN_VISOR_IMAGENES%;">
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' %VITE_CSP_CONNECT_SRC%; frame-src 'self' blob: %VITE_ORIGEN_VISOR_IMAGENES%; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Portal del Paciente</title>
 </head>
 
