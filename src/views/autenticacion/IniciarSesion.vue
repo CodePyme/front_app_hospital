@@ -449,6 +449,13 @@ function alBorrarDigito(indice, evento) {
     }
 }
 
+/**
+ * Reparte en las casillas el código OTP pegado y enfoca la primera vacía.
+ *
+ * @param evento Evento de pegado del portapapeles.
+ * @author calvarez
+ * @modified calvarez 2026-12-10 - Con el código completo enfoca la última casilla (antes la 4.ª, del OTP de 4 dígitos).
+ */
 function alPegarCodigo(evento) {
     evento.preventDefault()
     const pegado = (evento.clipboardData || window.clipboardData).getData('text').trim()
@@ -462,8 +469,8 @@ function alPegarCodigo(evento) {
     nextTick(() => {
         if (primerVacio !== -1 && casillasOtp.value[primerVacio]) {
             casillasOtp.value[primerVacio].focus()
-        } else if (casillasOtp.value[3]) {
-            casillasOtp.value[3].focus()
+        } else if (casillasOtp.value[LONGITUD_OTP - 1]) {
+            casillasOtp.value[LONGITUD_OTP - 1].focus()
         }
     })
 
@@ -472,7 +479,14 @@ function alPegarCodigo(evento) {
     }
 }
 
-// Paso 2: Verificar OTP
+/**
+ * Paso 2: verifica el código OTP ingresado e inicia la sesión del paciente.
+ *
+ * @returns Promesa que se resuelve al terminar la verificación.
+ * @author calvarez
+ * @modified calvarez 2026-12-10 - Si el código es incorrecto limpia las 6 casillas (antes solo 4 y
+ *   las restantes disparaban una verificación con dígitos viejos, gastando un intento).
+ */
 async function verificarCodigoOtp() {
     if (!otpCompleto.value) return
     almacenAuth.error = null
@@ -488,10 +502,7 @@ async function verificarCodigoOtp() {
         enrutador.push({ name: 'dashboard' })
     } catch (error) {
         // Limpiar casillas para reintentar
-        digitosOtp[0] = ''
-        digitosOtp[1] = ''
-        digitosOtp[2] = ''
-        digitosOtp[3] = ''
+        digitosOtp.fill('')
         await nextTick()
         if (casillasOtp.value[0]) {
             casillasOtp.value[0].focus()
